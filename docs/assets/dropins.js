@@ -42,6 +42,7 @@
     const central = [];
     let offset = 0;
     for (const file of files) {
+      const mode = file.mode || 0o100644;
       const name = encoder.encode(file.name);
       const data = encoder.encode(file.content);
       const crc = crc32(data);
@@ -70,7 +71,7 @@
       record.setUint32(20, data.length, true);
       record.setUint32(24, data.length, true);
       record.setUint16(28, name.length, true);
-      record.setUint32(38, (0o100644 << 16) >>> 0, true); // mode 0644
+      record.setUint32(38, ((mode & 0o7777) << 16) >>> 0, true);
       record.setUint32(42, offset, true);
       central.push(record.buffer, name);
       offset += 30 + name.length + data.length;
@@ -91,10 +92,15 @@
   const form = document.querySelector("#scenario-form");
   const cards = document.querySelector("#scenarios");
   const result = document.querySelector("#result");
-  const commandsOutput = document.querySelector("#commands-output");
-  const fileBlocks = document.querySelector("#file-blocks");
-  const zipLine = document.querySelector("#zip-line");
+  const scriptBlock = document.querySelector("#script-block");
+  const quickBlock = document.querySelector("#quick-block");
   const downloadZip = document.querySelector("#download-zip");
+  const sections = {
+    dropin: document.querySelector("#sec-dropin"),
+    volume: document.querySelector("#sec-volume"),
+    env: document.querySelector("#sec-env"),
+    other: document.querySelector("#sec-other"),
+  };
   if (spec && !spec.bundleName) spec.bundleName = "dropin-files.zip";
   const scenarioState = new Map();
 
@@ -354,40 +360,38 @@
     return { containerLines, serviceLines, envLines, extraFiles, problems };
   };
 
-  let zipLink = null;
-
-  const renderCommands = (hasEnv, extraFiles) => {
+  // install.sh lives next to the files it installs (inside the .zip), so it
+  // copies them from its own directory into the mounted deployment root.
+  const renderScript = (fileList) => {
     const deployRoot = `/mnt/newroot/sysroot/ostree/deploy/*/deploy/*.0`;
-    const files = [
-      { name: "20-custom.conf", dest: `etc/containers/systemd/${spec.unit}.container.d/20-custom.conf`, mode: "0644" },
-      ...extraFiles.map((file) => ({ name: file.name, dest: file.dest || `etc/containers/systemd/${file.name}`, mode: file.mode || "0644", note: file.note, after: file.after })),
-    ];
-    if (hasEnv) files.push({ name: spec.envFile.localName, dest: spec.envFile.path.replace(/^\/+/, ""), mode: "0600", note: "# Only because a scenario above stores a secret in an env file:" });
     const lines = [
+      "#!/usr/bin/env bash",
+      "# Install the generated drop-in files into an already-installed system.",
+      "# Run from a live environment (installer USB or rescued system):",
+      `#   sudo unzip -o ${spec.bundleName} -d dropin && sudo bash dropin/install.sh /dev/sda3`,
+      "set -euo pipefail",
+      "cd \"$(dirname \"$0\")\"",
+      'ROOT="${1:?usage: sudo bash install.sh /dev/sda3}"',
       "sudo mkdir -p /mnt/newroot",
-      "sudo mount /dev/REPLACE_WITH_ROOT_PARTITION /mnt/newroot",
+      'sudo mount "$ROOT" /mnt/newroot',
     ];
-    if (zipLink) {
-      lines.push(
-        `sudo unzip -o ~/${spec.bundleName} -d /mnt/newroot/.dropin`,
-        `cd /mnt/newroot/.dropin`,
-      );
-      for (const file of files) {
-        if (file.note) lines.push(file.note);
-        lines.push(`sudo install -D -m ${file.mode} ${file.name} \\`, `  ${deployRoot}/${file.dest}`);
-        if (file.after) lines.push(file.after);
-      }
-      lines.push("cd ~", "sudo rm -rf /mnt/newroot/.dropin");
-    } else {
-      for (const file of files) {
-        if (file.note) lines.push(file.note);
-        lines.push(`sudo install -D -m ${file.mode} ~/${file.name} \\`, `  ${deployRoot}/${file.dest}`);
-        if (file.after) lines.push(file.after);
-      }
+    for (const file of fileList) {
+      if (file.note) lines.push(`# ${String(file.note).replace(/^#\s*/, "")}`);
+      lines.push(`sudo install -D -m ${file.mode} ${file.name} \\`, `  ${deployRoot}/${file.dest}`);
+      if (file.after) lines.push(file.after);
     }
     lines.push("sudo umount /mnt/newroot");
-    return lines.join("\n");
+    lines.push('echo "Done. Reboot and remove the live environment."');
+    return lines.join("\n") + "\n";
   };
+
+  // One-liner for people who downloaded the .zip: unpack it and run its script.
+  const renderQuick = () => [
+    `sudo unzip -o ~/${spec.bundleName} -d dropin`,
+    "sudo bash dropin/install.sh /dev/REPLACE_WITH_ROOT_PARTITION",
+    "rm -rf dropin",
+  ].join("\n") + "\n";
+
 
   const makeBlobLink = (link, text, filename) => {
     if (link.dataset.url) URL.revokeObjectURL(link.dataset.url);
@@ -409,19 +413,30 @@
 
   // GitHub-style file block: name plus Copy/Download buttons in a header bar
   // over the file content, so each button is visibly bound to its file.
-  const fileBlock = ({ name, text }) => {
+  const fileBlock = ({ name, text, downloadName, downloadLabel }) => {
     const copyBtn = el("button", { class: "file-btn", type: "button", text: "Copy" });
     copyBtn.addEventListener("click", () => copyText(copyBtn, text));
-    const dlBtn = el("a", { class: "file-btn", text: "Download" });
-    makeBlobLink(dlBtn, text, name);
-    blockUrls.push(dlBtn.dataset.url);
+    const actions = [copyBtn];
+    if (downloadName !== null) {
+      const dlBtn = el("a", { class: "file-btn", text: downloadLabel || "Download" });
+      makeBlobLink(dlBtn, text, downloadName || name);
+      blockUrls.push(dlBtn.dataset.url);
+      actions.push(dlBtn);
+    }
     const body = el("pre", { class: "file-body" });
     body.textContent = text;
     const head = el("div", { class: "file-head" }, [
       el("span", { class: "file-name", text: name }),
-      el("span", { class: "file-actions" }, [copyBtn, dlBtn]),
+      el("span", { class: "file-actions" }, actions),
     ]);
     return el("div", { class: "file-block" }, [head, body]);
+  };
+
+  const renderSection = (section, title, blocks) => {
+    if (!section) return;
+    section.hidden = blocks.length === 0;
+    if (!blocks.length) return section.replaceChildren();
+    section.replaceChildren(el("h4", { class: "group-title", text: title }), ...blocks.map(fileBlock));
   };
 
   const refresh = () => {
@@ -444,28 +459,38 @@
     }
     const dropinText = dropin.join("\n") + "\n";
     const envText = envLines.length ? envLines.join("\n") + "\n" : "";
-    const blocks = [{ name: "20-custom.conf", text: dropinText }];
-    if (envLines.length) blocks.push({ name: spec.envFile.localName, text: envText });
-    for (const file of extraFiles) blocks.push({ name: file.name, text: file.content });
-    zipLink = null;
-    if (zipLine && downloadZip) {
-      if (blocks.length > 1) {
-        if (downloadZip.dataset.url) URL.revokeObjectURL(downloadZip.dataset.url);
-        const zipFiles = blocks.map((block) => ({ name: block.name, content: block.text }));
-        const url = URL.createObjectURL(makeZip(zipFiles));
-        downloadZip.dataset.url = url;
-        downloadZip.href = url;
-        downloadZip.download = spec.bundleName;
-        zipLine.hidden = false;
-        zipLink = true;
-      } else {
-        zipLine.hidden = true;
-      }
+    const deployDest = (file) => file.dest || `etc/containers/systemd/${file.name}`;
+    // Everything install.sh installs, in install order: drop-in, extras, env file.
+    const fileList = [
+      { name: "20-custom.conf", dest: `etc/containers/systemd/${spec.unit}.container.d/20-custom.conf`, mode: "0644" },
+      ...extraFiles.map((file) => ({ name: file.name, dest: deployDest(file), mode: file.mode || "0644", note: file.note, after: file.after })),
+    ];
+    if (envLines.length) fileList.push({ name: spec.envFile.localName, dest: spec.envFile.path.replace(/^\/+/, ""), mode: "0600", note: "Only because a scenario above stores a secret in an env file:" });
+    const scriptText = renderScript(fileList);
+    renderSection(sections.dropin, "Drop-in", [{ name: "20-custom.conf", text: dropinText }]);
+    renderSection(sections.volume, "Volume files", extraFiles.filter((file) => file.name.endsWith(".volume")).map((file) => ({ name: file.name, text: file.content })));
+    renderSection(sections.env, "Environment file", envLines.length ? [{ name: spec.envFile.localName, text: envText }] : []);
+    renderSection(sections.other, "Additional files", extraFiles.filter((file) => !file.name.endsWith(".volume")).map((file) => ({ name: file.name, text: file.content })));
+    scriptBlock.hidden = false;
+    scriptBlock.replaceChildren(fileBlock({ name: "install.sh", text: scriptText }));
+    quickBlock.hidden = false;
+    quickBlock.replaceChildren(fileBlock({ name: "unpack and run", text: renderQuick(), downloadName: null, downloadLabel: "" }));
+    // The .zip always exists: install.sh plus every supporting file.
+    if (downloadZip) {
+      if (downloadZip.dataset.url) URL.revokeObjectURL(downloadZip.dataset.url);
+      const zipFiles = [
+        { name: "install.sh", content: scriptText, mode: 0o100755 },
+        { name: "20-custom.conf", content: dropinText },
+        ...extraFiles.map((file) => ({ name: file.name, content: file.content })),
+        ...(envLines.length ? [{ name: spec.envFile.localName, content: envText }] : []),
+      ];
+      const url = URL.createObjectURL(makeZip(zipFiles));
+      downloadZip.dataset.url = url;
+      downloadZip.href = url;
+      downloadZip.download = spec.bundleName;
     }
-    commandsOutput.textContent = renderCommands(envLines.length > 0, extraFiles);
     blockUrls.forEach((url) => URL.revokeObjectURL(url));
     blockUrls = [];
-    fileBlocks.replaceChildren(...blocks.map((block) => fileBlock(block)));
   };
 
   window.buildDropinPage = () => {
@@ -474,8 +499,5 @@
     document.querySelector("#intro").innerHTML = spec.intro;
     for (const scenario of spec.scenarios) cards.appendChild(renderScenario(scenario));
     document.querySelector("#generate").addEventListener("click", refresh);
-    const copyCommands = document.getElementById("copy-commands");
-    if (copyCommands)
-      copyCommands.addEventListener("click", () => copyText(copyCommands, commandsOutput.textContent));
   };
 })();

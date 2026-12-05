@@ -74,12 +74,12 @@ button, .button {
 }
 button:hover, .button:hover { border-color: var(--accent); }
 .button { display: block; text-align: center; text-decoration: none; margin-top: 0.6rem; }
-#generate {
+#generate, .button {
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
 }
-#generate:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+#generate:hover, .button:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 button + button, button + .button, .button + button, .button + .button { margin-top: 0.6rem; }
 
 /* GitHub-style file blocks: header bar with the file name and its actions,
@@ -130,8 +130,9 @@ pre.file-body {
   font-size: 0.85rem;
   line-height: 1.5;
 }
-.zip-line { font-size: 0.92rem; }
-.zip-line a { font-weight: 600; }
+.zip-line { font-size: 0.92rem; margin: 0.9rem 0; }
+.group-title { margin: 1.2rem 0 0.4rem; font-size: 0.95rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; font-weight: 700; }
+.group-title:first-child { margin-top: 0.2rem; }
 .section-rule { border: 0; border-top: 1px solid var(--border); margin: 1.6rem 0 1.2rem; }
 
 .card {

@@ -21,25 +21,21 @@
     <p id="errors" class="error" role="alert" hidden></p>
 
     <section id="result" class="card" hidden aria-live="polite">
-      <h2>Your files</h2>
-      <div id="file-blocks"></div>
-      <p id="zip-line" class="zip-line" hidden>Grab everything at once:
-        <a id="download-zip" download>Download all files (.zip)</a>
-      </p>
+      <h2>Install bundle</h2>
+      <p>Download the .zip: it contains <code>install.sh</code> and every file below. From a live environment (installer USB or rescued system), unpack and run it, passing your root partition:</p>
+      <div id="quick-block" hidden></div>
+      <p class="zip-line"><a id="download-zip" class="button" download>Download .zip bundle</a></p>
+      <p class="hint">See the <a href="https://github.com/BryanConradHart/single-purpose-os/blob/main/variants/arcane-agent/README.md#install-with-customization">variant README</a> for the full install flow.</p>
 
       <hr class="section-rule">
 
-      <h3>Install it</h3>
-      <p>Copy the files (or the .zip) to the live environment you install from, then apply them to the installed system before rebooting. See the <a href="https://github.com/BryanConradHart/single-purpose-os/blob/main/variants/arcane-agent/README.md#install-with-customization">variant README</a> for the full install flow.</p>
-      <div class="file-block">
-        <div class="file-head">
-          <span class="file-name">install commands</span>
-          <span class="file-actions">
-            <button id="copy-commands" class="file-btn" type="button">Copy</button>
-          </span>
-        </div>
-        <pre id="commands-output" class="file-body"></pre>
-      </div>
+      <h3>Generated files</h3>
+      <p class="hint">Prefer to do it by hand? Each file is below with its own Copy and Download buttons. <code>install.sh</code> does the same installs for you.</p>
+      <div id="sec-dropin" hidden></div>
+      <div id="sec-volume" hidden></div>
+      <div id="sec-env" hidden></div>
+      <div id="sec-other" hidden></div>
+      <div id="script-block" hidden></div>
     </section>
   </main>
   <script src="../assets/dropins-volumes.js"></script>
