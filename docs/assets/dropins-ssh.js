@@ -197,7 +197,6 @@ window.dropinSshKeys = function (config) {
           name: "root-authorized_keys",
           dest: "root/.ssh/authorized_keys",
           mode: "0600",
-          note: "# SSH public keys; root-only so the service can't read them:",
           after: "sudo chroot /mnt/newroot/sysroot/ostree/deploy/*/deploy/*.0 restorecon -Rv /root/.ssh",
           content: lines,
         }],

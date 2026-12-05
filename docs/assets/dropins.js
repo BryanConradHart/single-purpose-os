@@ -404,9 +404,8 @@
   };
 
   // install.sh lives next to the files it installs (inside the .zip) and is
-  // also meant to be copied and pasted by hand. The header explains both:
-  // as a script you pass the device as an argument; when pasting, skip the
-  // script boilerplate and set INSTALL_DEVICE directly.
+  // also meant to be copied and pasted by hand. The header explains both
+  // paths; everything below it is plain code.
   const renderScript = (fileList) => {
     const deployRoot = "/mnt/newroot/sysroot/ostree/deploy/*/deploy/*.0";
     const lines = [
@@ -426,18 +425,12 @@
       "cd \"$(dirname \"$0\")\"",
       'INSTALL_DEVICE="${1:?pass the target device as argument 1, e.g. sudo bash install.sh /dev/sdX}"',
       "",
-      "# Find the device with: lsblk -o NAME,SIZE,MODEL,TYPE,MOUNTPOINTS",
-      "# Mount its root filesystem (undo: sudo umount /mnt/newroot)",
       "sudo mkdir -p /mnt/newroot",
       'sudo mount "$INSTALL_DEVICE" /mnt/newroot',
-      "",
-      "# Stop here if the device holds no bootc deployment (wrong device?)",
       `ls -d ${deployRoot} 2>/dev/null || { echo "no deployment found on $INSTALL_DEVICE - wrong device?" >&2; exit 1; }`,
       "",
     ];
     for (const file of fileList) {
-      const note = file.note ? ` ${String(file.note).replace(/^#\s*/, "")}` : "";
-      lines.push(`# Install ${file.name} from this directory.${note}`);
       lines.push(`sudo install -D -m ${file.mode} ${file.name} \\`);
       lines.push(`  ${deployRoot}/${file.dest}`);
       if (file.after) lines.push(file.after);
@@ -533,9 +526,9 @@
     // Everything install.sh installs, in install order: drop-in, extras, env file.
     const fileList = [
       { name: "20-custom.conf", dest: `etc/containers/systemd/${spec.unit}.container.d/20-custom.conf`, mode: "0644" },
-      ...extraFiles.map((file) => ({ name: file.name, dest: deployDest(file), mode: file.mode || "0644", note: file.note, after: file.after })),
+      ...extraFiles.map((file) => ({ name: file.name, dest: deployDest(file), mode: file.mode || "0644", after: file.after })),
     ];
-    if (envLines.length) fileList.push({ name: spec.envFile.localName, dest: spec.envFile.path.replace(/^\/+/, ""), mode: "0600", note: "Only because a scenario above stores a secret in an env file:" });
+    if (envLines.length) fileList.push({ name: spec.envFile.localName, dest: spec.envFile.path.replace(/^\/+/, ""), mode: "0600" });
     const scriptText = renderScript(fileList);
     renderSection(sections.dropin, "Drop-in", [{ name: "20-custom.conf", text: dropinText }]);
     renderSection(sections.volume, "Volume files", extraFiles.filter((file) => file.name.endsWith(".volume")).map((file) => ({ name: file.name, text: file.content })));
