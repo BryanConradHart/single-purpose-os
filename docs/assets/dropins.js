@@ -91,14 +91,9 @@
   const form = document.querySelector("#scenario-form");
   const cards = document.querySelector("#scenarios");
   const result = document.querySelector("#result");
-  const dropinOutput = document.querySelector("#dropin-output");
-  const envOutput = document.querySelector("#env-output");
   const commandsOutput = document.querySelector("#commands-output");
-  const envCard = document.querySelector("#env-card");
-  const filesCard = document.querySelector("#files-card");
-  const errors = document.querySelector("#errors");
-  const downloadDropin = document.querySelector("#download-dropin");
-  const downloadEnv = document.querySelector("#download-env");
+  const fileBlocks = document.querySelector("#file-blocks");
+  const zipLine = document.querySelector("#zip-line");
   const downloadZip = document.querySelector("#download-zip");
   if (spec && !spec.bundleName) spec.bundleName = "dropin-files.zip";
   const scenarioState = new Map();
@@ -402,6 +397,33 @@
     link.download = filename;
   };
 
+  let blockUrls = [];
+
+  const copyText = (btn, text) => {
+    navigator.clipboard.writeText(text).then(() => {
+      const original = btn.textContent;
+      btn.textContent = "Copied";
+      setTimeout(() => { btn.textContent = original; }, 1200);
+    });
+  };
+
+  // GitHub-style file block: name plus Copy/Download buttons in a header bar
+  // over the file content, so each button is visibly bound to its file.
+  const fileBlock = ({ name, text }) => {
+    const copyBtn = el("button", { class: "file-btn", type: "button", text: "Copy" });
+    copyBtn.addEventListener("click", () => copyText(copyBtn, text));
+    const dlBtn = el("a", { class: "file-btn", text: "Download" });
+    makeBlobLink(dlBtn, text, name);
+    blockUrls.push(dlBtn.dataset.url);
+    const body = el("pre", { class: "file-body" });
+    body.textContent = text;
+    const head = el("div", { class: "file-head" }, [
+      el("span", { class: "file-name", text: name }),
+      el("span", { class: "file-actions" }, [copyBtn, dlBtn]),
+    ]);
+    return el("div", { class: "file-block" }, [head, body]);
+  };
+
   const refresh = () => {
     updateVisibility();
     const { containerLines, serviceLines, envLines, extraFiles, problems } = assemble();
@@ -422,43 +444,28 @@
     }
     const dropinText = dropin.join("\n") + "\n";
     const envText = envLines.length ? envLines.join("\n") + "\n" : "";
-    dropinOutput.value = dropinText;
-    envCard.hidden = envLines.length === 0;
-    envOutput.value = envText;
-    const bundleFiles = [
-      { name: "20-custom.conf", content: dropinText },
-      ...extraFiles.map((file) => ({ name: file.name, content: file.content })),
-      ...(envLines.length ? [{ name: spec.envFile.localName, content: envText }] : []),
-    ];
+    const blocks = [{ name: "20-custom.conf", text: dropinText }];
+    if (envLines.length) blocks.push({ name: spec.envFile.localName, text: envText });
+    for (const file of extraFiles) blocks.push({ name: file.name, text: file.content });
     zipLink = null;
-    if (downloadZip) {
-      if (bundleFiles.length > 1) {
+    if (zipLine && downloadZip) {
+      if (blocks.length > 1) {
         if (downloadZip.dataset.url) URL.revokeObjectURL(downloadZip.dataset.url);
-        const url = URL.createObjectURL(makeZip(bundleFiles));
+        const zipFiles = blocks.map((block) => ({ name: block.name, content: block.text }));
+        const url = URL.createObjectURL(makeZip(zipFiles));
         downloadZip.dataset.url = url;
         downloadZip.href = url;
-        downloadZip.hidden = false;
+        downloadZip.download = spec.bundleName;
+        zipLine.hidden = false;
         zipLink = true;
       } else {
-        downloadZip.hidden = true;
+        zipLine.hidden = true;
       }
     }
     commandsOutput.textContent = renderCommands(envLines.length > 0, extraFiles);
-    downloadEnv.hidden = envLines.length === 0;
-    makeBlobLink(downloadDropin, dropinText, "20-custom.conf");
-    if (envLines.length) makeBlobLink(downloadEnv, envText, spec.envFile.localName);
-    filesCard?.replaceChildren();
-    if (!filesCard) return;
-    filesCard.hidden = extraFiles.length === 0;
-    for (const file of extraFiles) {
-      filesCard.appendChild(el("label", { text: file.name }));
-      const box = el("textarea", { readonly: "", spellcheck: "false" });
-      box.value = file.content;
-      filesCard.appendChild(box);
-      const link = el("a", { class: "button", text: `Download ${file.name}` });
-      makeBlobLink(link, file.content, file.name);
-      filesCard.appendChild(link);
-    }
+    blockUrls.forEach((url) => URL.revokeObjectURL(url));
+    blockUrls = [];
+    fileBlocks.replaceChildren(...blocks.map((block) => fileBlock(block)));
   };
 
   window.buildDropinPage = () => {
@@ -467,14 +474,8 @@
     document.querySelector("#intro").innerHTML = spec.intro;
     for (const scenario of spec.scenarios) cards.appendChild(renderScenario(scenario));
     document.querySelector("#generate").addEventListener("click", refresh);
-    const copyTargets = [
-      ["copy-dropin", () => dropinOutput.value],
-      ["copy-env", () => envOutput.value],
-      ["copy-commands", () => commandsOutput.textContent],
-    ];
-    for (const [id, get] of copyTargets) {
-      const node = document.getElementById(id);
-      if (node) node.addEventListener("click", () => navigator.clipboard.writeText(get()));
-    }
+    const copyCommands = document.getElementById("copy-commands");
+    if (copyCommands)
+      copyCommands.addEventListener("click", () => copyText(copyCommands, commandsOutput.textContent));
   };
 })();

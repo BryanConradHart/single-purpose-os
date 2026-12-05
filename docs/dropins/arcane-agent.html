@@ -21,26 +21,25 @@
     <p id="errors" class="error" role="alert" hidden></p>
 
     <section id="result" class="card" hidden aria-live="polite">
-      <h2>Your drop-in</h2>
-      <label for="dropin-output">20-custom.conf</label>
-      <textarea id="dropin-output" class="output" readonly spellcheck="false"></textarea>
-      <button id="copy-dropin" type="button">Copy drop-in</button>
-      <a id="download-dropin" class="button" download="20-custom.conf">Download 20-custom.conf</a>
-      <a id="download-zip" class="button" hidden>Download all files (.zip)</a>
+      <h2>Your files</h2>
+      <div id="file-blocks"></div>
+      <p id="zip-line" class="zip-line" hidden>Grab everything at once:
+        <a id="download-zip" download>Download all files (.zip)</a>
+      </p>
 
-      <div id="env-card" hidden>
-        <label for="env-output">Environment file</label>
-        <textarea id="env-output" readonly spellcheck="false"></textarea>
-        <button id="copy-env" type="button">Copy environment file</button>
-        <a id="download-env" class="button">Download environment file</a>
-      </div>
-
-      <div id="files-card" hidden></div>
+      <hr class="section-rule">
 
       <h3>Install it</h3>
       <p>Copy the files (or the .zip) to the live environment you install from, then apply them to the installed system before rebooting. See the <a href="https://github.com/BryanConradHart/single-purpose-os/blob/main/variants/arcane-agent/README.md#install-with-customization">variant README</a> for the full install flow.</p>
-      <pre id="commands-output"></pre>
-      <button id="copy-commands" type="button">Copy commands</button>
+      <div class="file-block">
+        <div class="file-head">
+          <span class="file-name">install commands</span>
+          <span class="file-actions">
+            <button id="copy-commands" class="file-btn" type="button">Copy</button>
+          </span>
+        </div>
+        <pre id="commands-output" class="file-body"></pre>
+      </div>
     </section>
   </main>
   <script src="../assets/dropins-volumes.js"></script>
