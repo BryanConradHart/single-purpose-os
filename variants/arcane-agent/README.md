@@ -30,47 +30,9 @@ Reboot, then sign in as `core` with the temporary password `core` and choose a n
 
 ## Install with customization
 
-A drop-in can be applied to a running system, or during a bare-metal install as shown below, where it is active from the first boot. Write one with any editor, anywhere — say `~/20-custom.conf` — then run the bare-metal install command above and, before rebooting, copy your files into the installed system:
+A drop-in can be applied to a running system, or during a bare-metal install as shown above, where it is active from the first boot. The [drop-in generator](https://bryanconradhart.github.io/single-purpose-os/dropins/arcane-agent.html) builds the files for the common scenarios — changing the Manager URL, providing your own token in a root-only env file, and giving the agent more time or memory before it restarts — and presents the exact commands that copy them into the installed system before you reboot. On login, enrollment asks for any required values you haven't supplied.
 
-```bash
-sudo mkdir -p /mnt/newroot
-sudo mount /dev/REPLACE_WITH_ROOT_PARTITION /mnt/newroot
-sudo install -D -m 0644 ~/20-custom.conf \
-  /mnt/newroot/sysroot/ostree/deploy/*/deploy/*.0/etc/containers/systemd/arcane-agent.container.d/20-custom.conf
-# Only if your drop-in references an env file (see "Provide the token yourself"):
-sudo install -D -m 0600 ~/agent-user.env \
-  /mnt/newroot/sysroot/ostree/deploy/*/deploy/*.0/etc/arcane/agent-user.env
-sudo umount /mnt/newroot
-```
-
-Each example below is a snippet of `20-custom.conf`; combine the ones you want into that single file. On login, enrollment asks for any required values you haven't supplied. To build a drop-in interactively instead of writing one by hand, use the [drop-in generator](https://bryanconradhart.github.io/single-purpose-os/dropins/arcane-agent.html).
-
-**Change the Manager URL:**
-
-```ini
-# 20-custom.conf
-[Container]
-Environment=ARCANE_MANAGER_API_URL=https://arcane.example.com
-```
-
-**Provide the token yourself**, for example to rotate it. Keep it out of the drop-in — inline values are visible to any local user — by referencing an env file. Create `~/agent-user.env` containing `ARCANE_AGENT_TOKEN=arc_…`; the install command above copies it root-only alongside the drop-in (the service won't start if the file is missing):
-
-```ini
-# 20-custom.conf
-[Container]
-EnvironmentFile=/etc/arcane/agent-user.env
-```
-
-**Give the agent more time or memory before it restarts:**
-
-```ini
-# 20-custom.conf
-[Service]
-RestartSec=30s
-MemoryMax=2G
-```
-
-Merge rules — how settings combine and how to clear a list — are in the [customization guide](../../README.md#customizing-services-with-quadlet-drop-ins). Never copy the whole shipped unit into `/etc` to edit it: the copy blocks all future updates to the service.
+To customize beyond the generator's scenarios, write drop-ins by hand following the [customization guide](../../README.md#customizing-services-with-quadlet-drop-ins) — merge rules, list resets, and env-file handling are covered there. Never copy the whole shipped unit into `/etc` to edit it: the copy blocks all future updates to the service.
 
 ## Enrollment after first login
 

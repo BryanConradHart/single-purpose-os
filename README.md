@@ -75,13 +75,27 @@ Create a drop-in with any editor, for example `20-extra-mount.conf`:
 Volume=/srv/shared-data:/srv/shared-data:ro
 ```
 
-To have it active from the first boot, place it on the target system while installing with `bootc install to-disk`: after the installer finishes and before you reboot, mount the installed system's root partition (check with `lsblk`; for example `/dev/nvme0n1p3`) and copy the file into the deployment's `/etc`:
+Secrets go in a separate env file referenced from the drop-in, never inline — inline values can be read back with `systemctl show`. Write `service-user.env` with mode 0600:
+
+```ini
+# 20-extra-mount.conf
+[Container]
+EnvironmentFile=/etc/example/service-user.env
+```
+
+```ini
+SECRET=value
+```
+
+Each file you add needs a copy step. To have them active from the first boot, place them on the target system while installing with `bootc install to-disk`: after the installer finishes and before you reboot, mount the installed system's root partition (check with `lsblk`; for example `/dev/nvme0n1p3`) and copy the files into the deployment's `/etc`:
 
 ```bash
 sudo mkdir -p /mnt/newroot
 sudo mount /dev/REPLACE_WITH_ROOT_PARTITION /mnt/newroot
 sudo install -D -m 0644 20-extra-mount.conf \
   /mnt/newroot/sysroot/ostree/deploy/*/deploy/*.0/etc/containers/systemd/<service>.container.d/20-extra-mount.conf
+sudo install -D -m 0600 service-user.env \
+  /mnt/newroot/sysroot/ostree/deploy/*/deploy/*.0/etc/example/service-user.env
 sudo umount /mnt/newroot
 ```
 
@@ -99,7 +113,7 @@ Gotchas:
 - Write an env file before the drop-in that references it — the service won't start if the file is missing.
 - Bring a setting into your own drop-in only when you intend to change it. Re-declaring the shipped unit or a setup-created drop-in just to edit one line freezes the rest of that layer against future updates.
 
-The variant READMEs list drop-in examples for each service.
+Each variant README links to a drop-in generator page that builds these files for the common scenarios interactively, including the copy commands for a bare-metal install.
 
 ## Updates
 
