@@ -499,9 +499,12 @@
     section.replaceChildren(el("h4", { class: "group-title", text: title }), ...blocks.map(fileBlock));
   };
 
+  let generated = false;
+
   const refresh = () => {
     updateVisibility();
     clearFieldErrors();
+    if (!generated) return;
     const { containerLines, serviceLines, envLines, extraFiles, problems } = assemble();
     errors.hidden = problems.length === 0;
     errors.textContent = problems.length
@@ -561,6 +564,9 @@
     document.querySelector("h1").textContent = spec.title;
     document.querySelector("#intro").innerHTML = spec.intro;
     for (const scenario of spec.scenarios) cards.appendChild(renderScenario(scenario));
-    document.querySelector("#generate").addEventListener("click", refresh);
+    document.querySelector("#generate").addEventListener("click", () => {
+      generated = true;
+      refresh();
+    });
   };
 })();
