@@ -403,35 +403,76 @@
     return { containerLines, serviceLines, envLines, extraFiles, problems };
   };
 
-  // install.sh lives next to the files it installs (inside the .zip), so it
-  // copies them from its own directory into the mounted deployment root.
+  // install.sh lives next to the files it installs (inside the .zip) and is
+  // made for the fresh-install flow: run it from the live environment right
+  // after `bootc install to-disk`, passing the same target disk. It also
+  // works later on a rescued system. Every step is commented and spaced so
+  // the commands can be run by hand instead of executing the script.
   const renderScript = (fileList) => {
-    const deployRoot = `/mnt/newroot/sysroot/ostree/deploy/*/deploy/*.0`;
+    const deployRoot = "/mnt/newroot/sysroot/ostree/deploy/*/deploy/*.0";
     const lines = [
       "#!/usr/bin/env bash",
-      "# Install the generated drop-in files into an already-installed system.",
-      "# Run from a live environment (installer USB or rescued system):",
-      `#   sudo unzip -o ${spec.bundleName} -d dropin && sudo bash dropin/install.sh /dev/sda3`,
+      "#",
+      "# Installs the generated drop-in files into the system on INSTALL_DEVICE.",
+      "#",
+      "# Fresh install: from the live environment, right after the README's",
+      "# `bootc install to-disk ... /dev/sdX` step, pass that same disk:",
+      "#",
+      "#   sudo bash install.sh /dev/sdX",
+      "#",
+      "# Already-installed system (rescued or running): pass its root partition",
+      "# instead, e.g. sudo bash install.sh /dev/sda3.",
+      "",
       "set -euo pipefail",
       "cd \"$(dirname \"$0\")\"",
-      'ROOT="${1:?usage: sudo bash install.sh /dev/sda3}"',
+      "",
+      "# The disk or root partition to install into. Required: nothing here",
+      "# guesses a device. Run lsblk to find it, e.g.:",
+      "#   lsblk -o NAME,SIZE,MODEL,TYPE,MOUNTPOINTS",
+      'INSTALL_DEVICE="${1:?pass the target device as argument 1, e.g. sudo bash install.sh /dev/sdX}"',
+      "",
+      "# ---------------------------------------------------------------------",
+      "# Step 1 - Mount the system's root filesystem.",
+      "# If the mount fails, undo later with: sudo umount /mnt/newroot",
+      "# ---------------------------------------------------------------------",
       "sudo mkdir -p /mnt/newroot",
-      'sudo mount "$ROOT" /mnt/newroot',
+      'sudo mount "$INSTALL_DEVICE" /mnt/newroot',
+      "",
+      "# The deployment tree the files land in. If this prints nothing, the",
+      "# device holds no bootc deployment: re-check INSTALL_DEVICE.",
+      `ls -d ${deployRoot} 2>/dev/null || { echo "no deployment found on $INSTALL_DEVICE - wrong device?" >&2; exit 1; }`,
+      "",
     ];
+    let step = 2;
     for (const file of fileList) {
+      lines.push("# ---------------------------------------------------------------------");
+      lines.push(`# Step ${step} - Install ${file.name}.`);
       if (file.note) lines.push(`# ${String(file.note).replace(/^#\s*/, "")}`);
-      lines.push(`sudo install -D -m ${file.mode} ${file.name} \\`, `  ${deployRoot}/${file.dest}`);
+      lines.push("# By hand: run the command below from this script's directory,");
+      lines.push(`# or copy ${file.name} wherever you like and adjust its path.`);
+      lines.push("# ---------------------------------------------------------------------");
+      lines.push(`sudo install -D -m ${file.mode} ${file.name} \\`);
+      lines.push(`  ${deployRoot}/${file.dest}`);
       if (file.after) lines.push(file.after);
+      lines.push("");
+      step++;
     }
+    lines.push("# ---------------------------------------------------------------------");
+    lines.push(`# Step ${step} - Unmount and reboot.`);
+    lines.push("# ---------------------------------------------------------------------");
     lines.push("sudo umount /mnt/newroot");
     lines.push('echo "Done. Reboot and remove the live environment."');
     return lines.join("\n") + "\n";
   };
 
-  // One-liner for people who downloaded the .zip: unpack it and run its script.
+  // Snippet for people who downloaded the .zip: list candidate devices,
+  // unpack, and run the script against the chosen one.
   const renderQuick = () => [
+    "# List candidate devices; pick the disk you installed to (never the live USB)",
+    "lsblk -o NAME,SIZE,MODEL,TYPE,MOUNTPOINTS",
+    "",
     `sudo unzip -o ~/${spec.bundleName} -d dropin`,
-    "sudo bash dropin/install.sh /dev/REPLACE_WITH_ROOT_PARTITION",
+    "sudo bash dropin/install.sh /dev/REPLACE_WITH_TARGET_DEVICE",
     "rm -rf dropin",
   ].join("\n") + "\n";
 
