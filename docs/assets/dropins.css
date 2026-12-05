@@ -224,3 +224,30 @@ ul { padding-left: 1.25rem; }
 .repeat-add { margin-top: 0.3rem; width: auto; padding: 0.45rem 1rem; }
 
 footer.page-foot { margin-top: 2.5rem; color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--border); padding-top: 1rem; }
+
+/* SSH keys widget */
+.ssh-keys-field { display: block; }
+.ssh-key-list { display: flex; flex-direction: column; gap: 0.45rem; }
+.ssh-key-list:empty + .hint { margin-top: 0; }
+.ssh-key-card {
+  display: flex; justify-content: space-between; align-items: center; gap: 0.8rem;
+  border: 1px solid var(--border); border-radius: 0.55rem; padding: 0.5rem 0.8rem;
+  background: color-mix(in srgb, var(--surface) 40%, var(--card));
+}
+.ssh-key-info { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+.ssh-key-label { font-weight: 650; font-size: 0.9rem; overflow-wrap: anywhere; }
+.ssh-key-meta { color: var(--muted); font-size: 0.78rem; font-family: var(--mono, monospace); }
+.ssh-key-remove { width: auto; background: none; border: none; color: var(--error); cursor: pointer; font-size: 0.85rem; padding: 0 0.2rem; flex: none; }
+.ssh-key-remove:hover { border: none; text-decoration: underline; }
+.ssh-drop {
+  margin-top: 0.7rem; border: 1.5px dashed var(--border); border-radius: 0.55rem;
+  padding: 0.8rem; text-align: center; color: var(--muted); transition: border-color 0.15s, background 0.15s;
+}
+.ssh-drop.dragging { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--card)); }
+.ssh-drop-text { margin: 0 0 0.35rem; font-size: 0.9rem; }
+.ssh-browse { width: auto; background: none; border: none; color: var(--accent); cursor: pointer; padding: 0; font-size: 0.9rem; text-decoration: underline; }
+.ssh-browse:hover { border: none; }
+.ssh-file-input { display: none; }
+.ssh-paste-row { display: flex; gap: 0.6rem; align-items: flex-start; margin-top: 0.7rem; }
+.ssh-paste { flex: 1; min-height: 4.2rem; font-family: var(--mono, monospace); font-size: 0.85rem; }
+.ssh-paste-row button { width: auto; flex: none; margin-top: 0; }

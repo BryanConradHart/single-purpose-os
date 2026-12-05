@@ -106,6 +106,10 @@
 
   const fieldInput = (scenario, field, groupInputs) => {
     const id = `${scenario.id}-${field.key}`;
+    if (field.create) {
+      // Spec-provided custom widget: { wrap, input?, getValue?, errorEl? }.
+      return field.create({ scenario, field, el, refresh, randomHex });
+    }
     if (field.showIf) {
       const holder = el("div");
       holder.dataset.holder = "1";
@@ -180,7 +184,6 @@
       refresh();
     });
     input.addEventListener("change", () => {
-      refresh();
       if (field.prefill) field.prefill(input.value, (key, value) => {
         const target = groupInputs && groupInputs[key];
         if (target && (target.input.value === "" || target.input.value === target.input.dataset.auto)) {
@@ -191,6 +194,8 @@
         const target = groupInputs && groupInputs[key];
         return target ? target.input.value : "";
       });
+      // Refresh after prefill so validation sees the prefilled values.
+      refresh();
     });
     const wrap = el("div", {}, [label]);
     wrap.appendChild(input);
@@ -290,7 +295,7 @@
     const values = {};
     for (const [key, control] of Object.entries(group.inputs)) {
       if (control.getValue) values[key] = control.getValue();
-      else values[key] = control.input.type === "checkbox" ? control.input.checked : control.input.value.trim();
+      else values[key] = control.input && control.input.type === "checkbox" ? control.input.checked : control.input.value.trim();
     }
     return values;
   };
@@ -339,7 +344,7 @@
           if (!control.errorEl) continue;
           control.errorEl.hidden = true;
           control.errorEl.textContent = "";
-          control.input.classList.remove("invalid");
+          if (control.input) control.input.classList.remove("invalid");
         }
       }
     }
@@ -350,7 +355,7 @@
     if (!control || !control.errorEl || control.errorEl.hidden === false) return;
     control.errorEl.textContent = message;
     control.errorEl.hidden = false;
-    control.input.classList.add("invalid");
+    if (control.input) control.input.classList.add("invalid");
   };
 
   const assemble = () => {
