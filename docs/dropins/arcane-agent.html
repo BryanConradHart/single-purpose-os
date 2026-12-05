@@ -26,6 +26,7 @@
       <textarea id="dropin-output" class="output" readonly spellcheck="false"></textarea>
       <button id="copy-dropin" type="button">Copy drop-in</button>
       <a id="download-dropin" class="button" download="20-custom.conf">Download 20-custom.conf</a>
+      <a id="download-zip" class="button" hidden>Download all files (.zip)</a>
 
       <div id="env-card" hidden>
         <label for="env-output">Environment file</label>
@@ -37,16 +38,18 @@
       <div id="files-card" hidden></div>
 
       <h3>Install it</h3>
-      <p>Copy the files to the live environment you install from, then apply them to the installed system before rebooting. See the <a href="https://github.com/BryanConradHart/single-purpose-os/blob/main/variants/arcane-agent/README.md#install-with-customization">variant README</a> for the full install flow.</p>
+      <p>Copy the files (or the .zip) to the live environment you install from, then apply them to the installed system before rebooting. See the <a href="https://github.com/BryanConradHart/single-purpose-os/blob/main/variants/arcane-agent/README.md#install-with-customization">variant README</a> for the full install flow.</p>
       <pre id="commands-output"></pre>
       <button id="copy-commands" type="button">Copy commands</button>
     </section>
   </main>
   <script src="../assets/dropins-volumes.js"></script>
+  <script src="../assets/dropins-ssh.js"></script>
   <script>
     window.DROPIN_SPEC = {
       title: "Arcane Agent drop-in generator",
       unit: "arcane-agent",
+      bundleName: "arcane-agent-dropin.zip",
       envFile: { path: "/etc/arcane/agent-user.env", localName: "agent-user.env" },
       intro: "Build a <code>20-custom.conf</code> drop-in for the Arcane agent service by filling in the scenarios you need. Leave a scenario off and first-login enrollment will ask for it instead.",
       scenarios: [
@@ -101,6 +104,7 @@
             ],
           }),
         },
+        window.dropinSshKeys(),
       ],
     };
   </script>

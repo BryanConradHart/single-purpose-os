@@ -61,6 +61,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   border-color: var(--accent);
 }
 input[type="checkbox"] { width: auto; }
+input[type="file"] { padding: 0.45rem 0.55rem; font-size: 0.9rem; }
 
 textarea { min-height: 5rem; resize: vertical; font-size: 0.9rem; }
 .output { min-height: 11rem; font-family: ui-monospace, monospace; line-height: 1.45; white-space: pre; }

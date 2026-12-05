@@ -17,6 +17,74 @@
     Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
   window.randomHex = randomHex;
 
+  // Minimal store-only ZIP writer: the generated bundle is a handful of small
+  // text files, so compression would only add a dependency.
+  const CRC_TABLE = (() => {
+    const table = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let bit = 0; bit < 8; bit++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      table[i] = c >>> 0;
+    }
+    return table;
+  })();
+
+  const crc32 = (bytes) => {
+    let c = 0xffffffff;
+    for (const byte of bytes) c = CRC_TABLE[(c ^ byte) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+
+  const makeZip = (files) => {
+    const encoder = new TextEncoder();
+    const dosDate = 0x21; // 1980-01-01, the DOS epoch
+    const parts = [];
+    const central = [];
+    let offset = 0;
+    for (const file of files) {
+      const name = encoder.encode(file.name);
+      const data = encoder.encode(file.content);
+      const crc = crc32(data);
+      const local = new DataView(new ArrayBuffer(30));
+      local.setUint32(0, 0x04034b50, true);
+      local.setUint16(4, 20, true);                    // version needed
+      local.setUint16(6, 0x0800, true);                // UTF-8 names
+      local.setUint16(8, 0, true);                     // stored
+      local.setUint16(10, 0, true);
+      local.setUint16(12, dosDate, true);
+      local.setUint32(14, crc, true);
+      local.setUint32(18, data.length, true);
+      local.setUint32(22, data.length, true);
+      local.setUint16(26, name.length, true);
+      local.setUint16(28, 0, true);
+      parts.push(local.buffer, name, data);
+      const record = new DataView(new ArrayBuffer(46));
+      record.setUint32(0, 0x02014b50, true);
+      record.setUint16(4, 0x031e, true);               // made by Unix
+      record.setUint16(6, 20, true);
+      record.setUint16(8, 0x0800, true);
+      record.setUint16(10, 0, true);
+      record.setUint16(12, 0, true);
+      record.setUint16(14, dosDate, true);
+      record.setUint32(16, crc, true);
+      record.setUint32(20, data.length, true);
+      record.setUint32(24, data.length, true);
+      record.setUint16(28, name.length, true);
+      record.setUint32(38, (0o100644 << 16) >>> 0, true); // mode 0644
+      record.setUint32(42, offset, true);
+      central.push(record.buffer, name);
+      offset += 30 + name.length + data.length;
+    }
+    const centralSize = central.reduce((sum, part) => sum + part.byteLength, 0);
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true);
+    end.setUint16(8, files.length, true);
+    end.setUint16(10, files.length, true);
+    end.setUint32(12, centralSize, true);
+    end.setUint32(16, offset, true);
+    return new Blob([...parts, ...central, end.buffer], { type: "application/zip" });
+  };
+
 
   const spec = window.DROPIN_SPEC;
   let repeatUid = 0;
@@ -31,6 +99,8 @@
   const errors = document.querySelector("#errors");
   const downloadDropin = document.querySelector("#download-dropin");
   const downloadEnv = document.querySelector("#download-env");
+  const downloadZip = document.querySelector("#download-zip");
+  if (spec && !spec.bundleName) spec.bundleName = "dropin-files.zip";
   const scenarioState = new Map();
 
   const fieldInput = (scenario, field, groupInputs) => {
@@ -57,6 +127,34 @@
       if (field.hint) wrap.appendChild(el("span", { class: "hint", text: field.hint }));
       input.addEventListener("change", refresh);
       return { wrap, input };
+    } else if (field.type === "textarea") {
+      input = el("textarea", {
+        id,
+        name: id,
+        autocomplete: "off",
+        spellcheck: "false",
+        placeholder: field.placeholder || "",
+      });
+      if (field.value) input.value = field.value;
+    } else if (field.type === "files") {
+      input = el("input", { id, name: id, type: "file", accept: field.accept || "" });
+      input.multiple = true;
+      const status = el("p", { class: "hint", text: field.emptyHint || "No files chosen." });
+      input.dataset.filesContents = "";
+      input.addEventListener("change", async () => {
+        const names = [...input.files].map((f) => f.name);
+        const contents = [];
+        for (const file of input.files) {
+          contents.push((await file.text()).trim());
+        }
+        input.dataset.filesContents = contents.filter(Boolean).join("\n");
+        status.textContent = contents.length
+          ? `${names.length} file${names.length === 1 ? "" : "s"} read: ${names.join(", ")}`
+          : (field.emptyHint || "No files chosen.");
+        refresh();
+      });
+      const wrap = el("div", {}, [label, input, status]);
+      return { wrap, input, getValue: () => input.dataset.filesContents };
     } else {
       input = el("input", {
         id,
@@ -142,8 +240,8 @@
       const inputs = {};
       for (const field of scenario.fields || []) {
         const scoped = { ...field, key: `${field.key}__${uid}` };
-        const { wrap, input } = fieldInput({ id: scenario.id }, scoped, inputs);
-        inputs[field.key] = { input, field: scoped, holder: wrap.dataset.holder ? wrap : null };
+        const { wrap, input, getValue } = fieldInput({ id: scenario.id }, scoped, inputs);
+        inputs[field.key] = { input, field: scoped, holder: wrap.dataset.holder ? wrap : null, getValue };
         groupWrap.appendChild(wrap);
       }
       groupList.appendChild(groupWrap);
@@ -169,8 +267,8 @@
       relabel();
     } else {
       for (const field of scenario.fields || []) {
-        const { wrap, input } = fieldInput(scenario, field);
-        inputs[field.key] = { input, field, holder: wrap.dataset.holder ? wrap : null };
+        const { wrap, input, getValue } = fieldInput(scenario, field);
+        inputs[field.key] = { input, field, holder: wrap.dataset.holder ? wrap : null, getValue };
         groupsWrap.appendChild(wrap);
       }
       state.groups.push({ uid: null, wrap: groupsWrap, inputs });
@@ -183,7 +281,8 @@
   const groupValues = (group) => {
     const values = {};
     for (const [key, control] of Object.entries(group.inputs)) {
-      values[key] = control.input.type === "checkbox" ? control.input.checked : control.input.value.trim();
+      if (control.getValue) values[key] = control.getValue();
+      else values[key] = control.input.type === "checkbox" ? control.input.checked : control.input.value.trim();
     }
     return values;
   };
@@ -209,12 +308,12 @@
   const validateGroup = (group) => {
     const problems = [];
     const values = groupValues(group);
-    for (const { input, field, holder } of Object.values(group.inputs)) {
+    for (const [key, { input, field, holder }] of Object.entries(group.inputs)) {
       if (holder && holder.hidden) continue;
-      const value = input.type === "checkbox" ? input.checked : input.value.trim();
+      const value = values[key];
       if (field.required !== false && field.type !== "select" && value === "") {
         problems.push(`Enter a value for "${field.label}".`);
-      } else if (field.pattern && value !== "" && !new RegExp(`^(?:${field.pattern})$`).test(value)) {
+      } else if (field.pattern && value !== "" && !new RegExp(`^(?:${field.pattern})$`, field.patternFlags || "").test(value)) {
         problems.push(field.patternMessage || `"${field.label}" has an unexpected format.`);
       }
     }
@@ -260,22 +359,36 @@
     return { containerLines, serviceLines, envLines, extraFiles, problems };
   };
 
+  let zipLink = null;
+
   const renderCommands = (hasEnv, extraFiles) => {
     const deployRoot = `/mnt/newroot/sysroot/ostree/deploy/*/deploy/*.0`;
+    const files = [
+      { name: "20-custom.conf", dest: `etc/containers/systemd/${spec.unit}.container.d/20-custom.conf`, mode: "0644" },
+      ...extraFiles.map((file) => ({ name: file.name, dest: file.dest || `etc/containers/systemd/${file.name}`, mode: file.mode || "0644", note: file.note, after: file.after })),
+    ];
+    if (hasEnv) files.push({ name: spec.envFile.localName, dest: spec.envFile.path.replace(/^\/+/, ""), mode: "0600", note: "# Only because a scenario above stores a secret in an env file:" });
     const lines = [
       "sudo mkdir -p /mnt/newroot",
       "sudo mount /dev/REPLACE_WITH_ROOT_PARTITION /mnt/newroot",
-      `sudo install -D -m 0644 ~/20-custom.conf \\`,
-      `  ${deployRoot}/etc/containers/systemd/${spec.unit}.container.d/20-custom.conf`,
     ];
-    for (const file of extraFiles) {
-      lines.push(`sudo install -D -m 0644 ~/${file.name} \\`);
-      lines.push(`  ${deployRoot}/etc/containers/systemd/${file.name}`);
-    }
-    if (hasEnv) {
-      lines.push(`# Only because a scenario above stores a secret in an env file:`);
-      lines.push(`sudo install -D -m 0600 ~/${spec.envFile.localName} \\`);
-      lines.push(`  ${deployRoot}${spec.envFile.path}`);
+    if (zipLink) {
+      lines.push(
+        `sudo unzip -o ~/${spec.bundleName} -d /mnt/newroot/.dropin`,
+        `cd /mnt/newroot/.dropin`,
+      );
+      for (const file of files) {
+        if (file.note) lines.push(file.note);
+        lines.push(`sudo install -D -m ${file.mode} ${file.name} \\`, `  ${deployRoot}/${file.dest}`);
+        if (file.after) lines.push(file.after);
+      }
+      lines.push("cd ~", "sudo rm -rf /mnt/newroot/.dropin");
+    } else {
+      for (const file of files) {
+        if (file.note) lines.push(file.note);
+        lines.push(`sudo install -D -m ${file.mode} ~/${file.name} \\`, `  ${deployRoot}/${file.dest}`);
+        if (file.after) lines.push(file.after);
+      }
     }
     lines.push("sudo umount /mnt/newroot");
     return lines.join("\n");
@@ -312,6 +425,24 @@
     dropinOutput.value = dropinText;
     envCard.hidden = envLines.length === 0;
     envOutput.value = envText;
+    const bundleFiles = [
+      { name: "20-custom.conf", content: dropinText },
+      ...extraFiles.map((file) => ({ name: file.name, content: file.content })),
+      ...(envLines.length ? [{ name: spec.envFile.localName, content: envText }] : []),
+    ];
+    zipLink = null;
+    if (downloadZip) {
+      if (bundleFiles.length > 1) {
+        if (downloadZip.dataset.url) URL.revokeObjectURL(downloadZip.dataset.url);
+        const url = URL.createObjectURL(makeZip(bundleFiles));
+        downloadZip.dataset.url = url;
+        downloadZip.href = url;
+        downloadZip.hidden = false;
+        zipLink = true;
+      } else {
+        downloadZip.hidden = true;
+      }
+    }
     commandsOutput.textContent = renderCommands(envLines.length > 0, extraFiles);
     downloadEnv.hidden = envLines.length === 0;
     makeBlobLink(downloadDropin, dropinText, "20-custom.conf");
