@@ -404,62 +404,45 @@
   };
 
   // install.sh lives next to the files it installs (inside the .zip) and is
-  // made for the fresh-install flow: run it from the live environment right
-  // after `bootc install to-disk`, passing the same target disk. It also
-  // works later on a rescued system. Every step is commented and spaced so
-  // the commands can be run by hand instead of executing the script.
+  // also meant to be copied and pasted by hand. The header explains both:
+  // as a script you pass the device as an argument; when pasting, skip the
+  // script boilerplate and set INSTALL_DEVICE directly.
   const renderScript = (fileList) => {
     const deployRoot = "/mnt/newroot/sysroot/ostree/deploy/*/deploy/*.0";
     const lines = [
       "#!/usr/bin/env bash",
+      "# Installs the generated drop-in files onto the target disk.",
       "#",
-      "# Installs the generated drop-in files into the system on INSTALL_DEVICE.",
-      "#",
-      "# Fresh install: from the live environment, right after the README's",
-      "# `bootc install to-disk ... /dev/sdX` step, pass that same disk:",
-      "#",
+      "# From a live environment, right after the README's",
+      "# `bootc install to-disk ... /dev/sdX` step, run:",
       "#   sudo bash install.sh /dev/sdX",
+      "# (on an already-installed system, pass its root partition instead)",
       "#",
-      "# Already-installed system (rescued or running): pass its root partition",
-      "# instead, e.g. sudo bash install.sh /dev/sda3.",
+      "# Copy-pasting by hand? Skip the next three lines -- they only make",
+      "# the file runnable as a script -- and set the device yourself:",
+      "#   INSTALL_DEVICE=/dev/sdX",
       "",
       "set -euo pipefail",
       "cd \"$(dirname \"$0\")\"",
-      "",
-      "# The disk or root partition to install into. Required: nothing here",
-      "# guesses a device. Run lsblk to find it, e.g.:",
-      "#   lsblk -o NAME,SIZE,MODEL,TYPE,MOUNTPOINTS",
       'INSTALL_DEVICE="${1:?pass the target device as argument 1, e.g. sudo bash install.sh /dev/sdX}"',
       "",
-      "# ---------------------------------------------------------------------",
-      "# Step 1 - Mount the system's root filesystem.",
-      "# If the mount fails, undo later with: sudo umount /mnt/newroot",
-      "# ---------------------------------------------------------------------",
+      "# Find the device with: lsblk -o NAME,SIZE,MODEL,TYPE,MOUNTPOINTS",
+      "# Mount its root filesystem (undo: sudo umount /mnt/newroot)",
       "sudo mkdir -p /mnt/newroot",
       'sudo mount "$INSTALL_DEVICE" /mnt/newroot',
       "",
-      "# The deployment tree the files land in. If this prints nothing, the",
-      "# device holds no bootc deployment: re-check INSTALL_DEVICE.",
+      "# Stop here if the device holds no bootc deployment (wrong device?)",
       `ls -d ${deployRoot} 2>/dev/null || { echo "no deployment found on $INSTALL_DEVICE - wrong device?" >&2; exit 1; }`,
       "",
     ];
-    let step = 2;
     for (const file of fileList) {
-      lines.push("# ---------------------------------------------------------------------");
-      lines.push(`# Step ${step} - Install ${file.name}.`);
-      if (file.note) lines.push(`# ${String(file.note).replace(/^#\s*/, "")}`);
-      lines.push("# By hand: run the command below from this script's directory,");
-      lines.push(`# or copy ${file.name} wherever you like and adjust its path.`);
-      lines.push("# ---------------------------------------------------------------------");
+      const note = file.note ? ` ${String(file.note).replace(/^#\s*/, "")}` : "";
+      lines.push(`# Install ${file.name} from this directory.${note}`);
       lines.push(`sudo install -D -m ${file.mode} ${file.name} \\`);
       lines.push(`  ${deployRoot}/${file.dest}`);
       if (file.after) lines.push(file.after);
       lines.push("");
-      step++;
     }
-    lines.push("# ---------------------------------------------------------------------");
-    lines.push(`# Step ${step} - Unmount and reboot.`);
-    lines.push("# ---------------------------------------------------------------------");
     lines.push("sudo umount /mnt/newroot");
     lines.push('echo "Done. Reboot and remove the live environment."');
     return lines.join("\n") + "\n";
