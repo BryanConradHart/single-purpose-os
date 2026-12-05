@@ -111,7 +111,7 @@
       holder.dataset.holder = "1";
       const inner = fieldInput(scenario, { ...field, showIf: undefined }, groupInputs);
       holder.appendChild(inner.wrap);
-      return { wrap: holder, input: inner.input };
+      return { wrap: holder, input: inner.input, getValue: inner.getValue, errorEl: inner.errorEl };
     }
     const label = el("label", { for: id, text: field.label });
     let input;
@@ -155,7 +155,9 @@
         refresh();
       });
       const wrap = el("div", {}, [label, input, status]);
-      return { wrap, input, getValue: () => input.dataset.filesContents };
+      const errorEl = el("p", { class: "field-error", hidden: "" });
+      wrap.appendChild(errorEl);
+      return { wrap, input, getValue: () => input.dataset.filesContents, errorEl };
     } else {
       input = el("input", {
         id,
@@ -203,7 +205,9 @@
       });
       wrap.appendChild(button);
     }
-    return { wrap, input };
+    const errorEl = el("p", { class: "field-error", hidden: "" });
+    wrap.appendChild(errorEl);
+    return { wrap, input, errorEl };
   };
 
   const renderScenario = (scenario) => {
@@ -241,8 +245,8 @@
       const inputs = {};
       for (const field of scenario.fields || []) {
         const scoped = { ...field, key: `${field.key}__${uid}` };
-        const { wrap, input, getValue } = fieldInput({ id: scenario.id }, scoped, inputs);
-        inputs[field.key] = { input, field: scoped, holder: wrap.dataset.holder ? wrap : null, getValue };
+        const { wrap, input, getValue, errorEl } = fieldInput({ id: scenario.id }, scoped, inputs);
+        inputs[field.key] = { input, field: scoped, holder: wrap.dataset.holder ? wrap : null, getValue, errorEl };
         groupWrap.appendChild(wrap);
       }
       groupList.appendChild(groupWrap);
@@ -268,13 +272,16 @@
       relabel();
     } else {
       for (const field of scenario.fields || []) {
-        const { wrap, input, getValue } = fieldInput(scenario, field);
-        inputs[field.key] = { input, field, holder: wrap.dataset.holder ? wrap : null, getValue };
+        const { wrap, input, getValue, errorEl } = fieldInput(scenario, field);
+        inputs[field.key] = { input, field, holder: wrap.dataset.holder ? wrap : null, getValue, errorEl };
         groupsWrap.appendChild(wrap);
       }
       state.groups.push({ uid: null, wrap: groupsWrap, inputs });
     }
     card.appendChild(groupsWrap);
+    const scenarioError = el("p", { class: "field-error", hidden: "" });
+    card.appendChild(scenarioError);
+    state.scenarioError = scenarioError;
     scenarioState.set(scenario.id, state);
     return card;
   };
@@ -312,13 +319,38 @@
     for (const [key, { input, field, holder }] of Object.entries(group.inputs)) {
       if (holder && holder.hidden) continue;
       const value = values[key];
+      let message = null;
       if (field.required !== false && field.type !== "select" && value === "") {
-        problems.push(`Enter a value for "${field.label}".`);
+        message = `Enter a value.`;
       } else if (field.pattern && value !== "" && !new RegExp(`^(?:${field.pattern})$`, field.patternFlags || "").test(value)) {
-        problems.push(field.patternMessage || `"${field.label}" has an unexpected format.`);
+        message = field.patternMessage || `This value has an unexpected format.`;
       }
+      if (message) problems.push({ message, key });
     }
     return { problems, values };
+  };
+
+  const clearFieldErrors = () => {
+    for (const state of scenarioState.values()) {
+      state.scenarioError.hidden = true;
+      state.scenarioError.textContent = "";
+      for (const group of state.groups) {
+        for (const control of Object.values(group.inputs)) {
+          if (!control.errorEl) continue;
+          control.errorEl.hidden = true;
+          control.errorEl.textContent = "";
+          control.input.classList.remove("invalid");
+        }
+      }
+    }
+  };
+
+  const showFieldError = (group, key, message) => {
+    const control = group.inputs[key];
+    if (!control || !control.errorEl || control.errorEl.hidden === false) return;
+    control.errorEl.textContent = message;
+    control.errorEl.hidden = false;
+    control.input.classList.add("invalid");
   };
 
   const assemble = () => {
@@ -333,7 +365,11 @@
       let scenarioProblems = [];
       for (const group of state.groups) {
         const { problems: fieldProblems, values } = validateGroup(group);
-        scenarioProblems = scenarioProblems.concat(fieldProblems);
+        for (const { message, key } of fieldProblems) {
+          const control = group.inputs[key];
+          if (control && control.errorEl) showFieldError(group, key, message);
+          else scenarioProblems.push(message);
+        }
         groupResults.push({ values, ok: fieldProblems.length === 0 });
       }
       if (scenarioProblems.length === 0) {
@@ -343,6 +379,8 @@
         }
       }
       if (scenarioProblems.length) {
+        state.scenarioError.textContent = scenarioProblems.join(" ");
+        state.scenarioError.hidden = false;
         problems.push(...scenarioProblems);
         continue;
       }
@@ -441,9 +479,12 @@
 
   const refresh = () => {
     updateVisibility();
+    clearFieldErrors();
     const { containerLines, serviceLines, envLines, extraFiles, problems } = assemble();
     errors.hidden = problems.length === 0;
-    errors.textContent = problems.join(" ");
+    errors.textContent = problems.length
+      ? "Fix the highlighted fields above to generate your files."
+      : "";
     if (problems.length) {
       result.hidden = true;
       return;

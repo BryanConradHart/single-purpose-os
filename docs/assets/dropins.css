@@ -194,6 +194,16 @@ pre.file-body {
   padding: 0.7rem 0.9rem;
   font-weight: 600;
 }
+.field-error {
+  margin: 0.35rem 0 0;
+  color: var(--error);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+input.invalid, select.invalid, textarea.invalid {
+  border-color: var(--error);
+  background: var(--error-bg);
+}
 code, pre { background: var(--surface); border-radius: 0.3rem; }
 code { padding: 0.1rem 0.3rem; overflow-wrap: anywhere; font-size: 0.88em; }
 pre { padding: 0.8rem; overflow-x: auto; white-space: pre-wrap; border: 1px solid var(--border); font-size: 0.88rem; line-height: 1.5; }
