@@ -14,10 +14,13 @@ modules:
         destination: /etc/profile.d/90-arcane-agent-setup-notice.sh
       - source: arcane-agent.container
         destination: /usr/share/containers/systemd/arcane-agent.container
+      - source: greenboot-check-arcane-agent.sh
+        destination: /usr/lib/greenboot/check/required.d/95-purpose-check.sh
 
   - type: script
     snippets:
       - chmod 0755 /usr/libexec/arcane-agent-enroll.sh
+      - chmod 0755 /usr/lib/greenboot/check/required.d/95-purpose-check.sh
 
   - type: systemd
     system:
