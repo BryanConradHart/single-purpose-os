@@ -30,9 +30,9 @@ Reboot, then sign in as `core` with the temporary password `core` and choose a n
 
 ## Install with customization
 
-A drop-in can be applied to a running system, or during a bare-metal install as shown above, where it is active from the first boot. The [drop-in generator](https://bryanconradhart.github.io/single-purpose-os/dropins/arcane-agent.html) builds the files for the common scenarios — changing the Manager URL, providing your own token in a root-only env file, and giving the agent more time or memory before it restarts — and presents the exact commands that copy them into the installed system before you reboot. On login, enrollment asks for any required values you haven't supplied.
+A drop-in can be applied to a running system, or during a bare-metal install as shown above, where it is active from the first boot. The [installation customizer](https://bryanconradhart.github.io/single-purpose-os/install/arcane-agent.html) builds the files for the common scenarios — changing the Manager URL, providing your own token in a root-only env file, and giving the agent more time or memory before it restarts — and presents the exact commands that copy them into the installed system before you reboot. On login, enrollment asks for any required values you haven't supplied.
 
-To customize beyond the generator's scenarios, write drop-ins by hand following the [customization guide](../../README.md#customizing-services-with-quadlet-drop-ins) — merge rules, list resets, and env-file handling are covered there. Never copy the whole shipped unit into `/etc` to edit it: the copy blocks all future updates to the service.
+To customize beyond the customizer's scenarios, write drop-ins by hand following the [customization guide](../../README.md#customizing-services-with-quadlet-drop-ins) — merge rules, list resets, and env-file handling are covered there. Never copy the whole shipped unit into `/etc` to edit it: the copy blocks all future updates to the service.
 
 ## Enrollment after first login
 
@@ -61,8 +61,7 @@ Running the enrollment command manually replaces the file even if it already exi
 Update the operating system image with bootc:
 
 ```bash
-sudo bootc upgrade
-sudo systemctl reboot
+sudo bootc upgrade --apply
 ```
 
 To pin a specific build, switch to its versioned image tag:
@@ -72,4 +71,6 @@ sudo bootc switch --transport registry ghcr.io/bryanconradhart/single-purpose-os
 sudo systemctl reboot
 ```
 
-The host's daily Podman auto-update timer checks the agent's `latest` image and restarts the Quadlet when an updated image is available. You can also update the environment through Arcane Manager. Update the operating system image separately with `bootc upgrade`. See the [published image page](https://github.com/BryanConradHart/single-purpose-os/pkgs/container/single-purpose-os-arcane-agent) for available tags and the [Arcane agents guide](https://getarcane.app/docs/remote/agents) for agent configuration.
+The host's daily Podman auto-update timer checks the agent's `latest` image and restarts the Quadlet when an updated image is available. You can also update the environment through Arcane Manager. Update the operating system image separately with `bootc upgrade --apply`. See the [published image page](https://github.com/BryanConradHart/single-purpose-os/pkgs/container/single-purpose-os-arcane-agent) for available tags and the [Arcane agents guide](https://getarcane.app/docs/remote/agents) for agent configuration.
+
+The image health-checks each boot after an update and rolls back automatically if the update turns out to be broken — see [Automatic rollback after a failed update](../../README.md#automatic-rollback-after-a-failed-update). To have updates apply themselves inside a quiet window instead of running `bootc upgrade` by hand, turn on the "Automatic OS updates" scenario in the [installation customizer](https://bryanconradhart.github.io/single-purpose-os/install/arcane-agent.html); see [Automatic OS updates](../../README.md#automatic-os-updates-optional-off-by-default).

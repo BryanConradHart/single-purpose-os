@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>Arcane Manager drop-in generator</title>
-  <link rel="stylesheet" href="../assets/dropins.css">
+  <title>Arcane Manager installation customizer</title>
+  <link rel="stylesheet" href="../assets/install-customizer.css">
 </head>
 <body>
   <main>
-    <h1>Arcane Manager drop-in generator</h1>
+    <h1>Arcane Manager installation customizer</h1>
     <p id="intro"></p>
     <p class="hint warning">Every value stays in this browser: the page never submits, transmits, or stores what you enter. The generated files contain your credentials; keep them private.</p>
 
@@ -19,31 +19,35 @@
 
     <p id="errors" class="error" role="alert" hidden></p>
 
-    <section id="result" class="card" hidden aria-live="polite">
+    <section id="result" class="card" aria-live="polite">
       <p class="hint live-note">Updates live as you edit the form above.</p><h2>Install bundle</h2>
-      <p>Download the .zip: it contains <code>install.sh</code> and every file below. Run it from a live environment right after <code>bootc install to-disk</code> (fresh install), or later on a rescued system, passing the target disk or root partition:
-      <div id="quick-block" hidden></div>
+      <p class="hint" id="bundle-empty">Enable a scenario above to generate your files.</p>
+      <p id="bundle-intro" hidden>Download the .zip: it contains <code>install.sh</code> and every file below. Run it from a live environment right after <code>bootc install to-disk</code>, passing the installed root partition (find it with <code>lsblk</code>, never the whole disk):
+      <div id="quick-block"></div>
       <p class="zip-line"><a id="download-zip" class="button" download>Download .zip bundle</a></p>
       <p class="hint">See the <a href="https://github.com/BryanConradHart/single-purpose-os/blob/main/variants/arcane-manager/README.md#install-with-customization">variant README</a> for the full install flow.</p>
 
-      <hr class="section-rule">
+      <div id="bundle-files" hidden>
+        <hr class="section-rule">
 
-      <h3>Generated files</h3>
-      <p class="hint">Prefer to do it by hand? Each file is below with its own Copy and Download buttons. <code>install.sh</code> does the same installs for you.</p>
-      <div id="sec-dropin" hidden></div>
-      <div id="sec-volume" hidden></div>
-      <div id="sec-env" hidden></div>
-      <div id="sec-other" hidden></div>
-      <div id="script-block" hidden></div>
+        <h3>Generated files</h3>
+        <p class="hint">Prefer to do it by hand? Each file is below with its own Copy and Download buttons. <code>install.sh</code> does the same installs for you.</p>
+        <div id="sec-custom" hidden></div>
+        <div id="sec-volume" hidden></div>
+        <div id="sec-env" hidden></div>
+        <div id="sec-other" hidden></div>
+        <div id="script-block" hidden></div>
+      </div>
     </section>
   </main>
-  <script src="../assets/dropins-volumes.js"></script>
-  <script src="../assets/dropins-ssh.js"></script>
+  <script src="../assets/install-customizer-volumes.js"></script>
+  <script src="../assets/install-customizer-ssh.js"></script>
+  <script src="../assets/install-customizer-auto-update.js"></script>
   <script>
-    window.DROPIN_SPEC = {
-      title: "Arcane Manager drop-in generator",
+    window.CUSTOMIZER_SPEC = {
+      title: "Arcane Manager installation customizer",
       unit: "arcane-manager",
-      bundleName: "arcane-manager-dropin.zip",
+      bundleName: "arcane-manager-custom.zip",
       envFile: { path: "/etc/arcane/manager-user.env", localName: "manager-user.env" },
       intro: "Build a <code>20-custom.conf</code> drop-in for the Arcane Manager service by filling in the scenarios you need. Leave a scenario off and first-login setup will ask for it instead.",
       scenarios: [
@@ -68,17 +72,18 @@
             env: ["ARCANE_ENCRYPTION_KEY=${key}"],
           }),
         },
-        window.dropinVolumeMounts({
+        window.customizerVolumeMounts({
           id: "mounts",
           title: "Volume mounts",
-          description: "Give the container storage it needs: its database, its backups, its projects, or shares for the stacks Arcane manages. Each mount is a named volume on the local disk or backed by an NFS share (for example a NAS). NFS mounts are emitted as Quadlet <code>.volume</code> files created automatically before the service starts, so there is no host setup to do after install. Add as many mounts as you need.",
+          description: "Give the container storage it needs: its database, its backups, its projects, or shares for the stacks Arcane manages. Each mount is a named volume on the local disk or backed by an NFS or SMB share (for example a NAS). Remote-backed mounts are emitted as Quadlet <code>.volume</code> files created automatically before the service starts, so there is no host setup to do after install. Add as many mounts as you need.",
           placeholder: "arcane-data",
           mountPlaceholder: "/srv/storage",
           exportPlaceholder: ":/srv/nfs/share",
+          sharePlaceholder: "arcane",
           purposes: [
-            { value: "data", label: "Arcane data (database and settings)", article: "the", defaultName: "arcane-data", mount: (n) => [`Volume=${n}:/app/data`] },
-            { value: "backups", label: "Arcane volume backups", article: "the", defaultName: "arcane-backups", mount: (n) => [`Volume=${n}:/backups`], env: (n) => [`Environment=ARCANE_BACKUP_VOLUME_NAME=${n}`] },
-            { value: "projects", label: "Arcane projects", article: "the", defaultName: "arcane-projects", mount: (n) => [`Volume=${n}:/opt/docker`], env: () => ["Environment=ARCANE_PROJECTS_DIRECTORY=/opt/docker"] },
+            { value: "data", label: "Arcane data (database and settings)", article: "the", defaultName: "arcane-data", dest: "/app/data", mount: (n) => [`Volume=${n}:/app/data`] },
+            { value: "backups", label: "Arcane volume backups", article: "the", defaultName: "arcane-backups", dest: "/backups", mount: (n) => [`Volume=${n}:/backups`], env: (n) => [`Environment=ARCANE_BACKUP_VOLUME_NAME=${n}`] },
+            { value: "projects", label: "Arcane projects", article: "the", defaultName: "arcane-projects", dest: "/opt/docker", mount: (n) => [`Volume=${n}:/opt/docker`], env: () => ["Environment=ARCANE_PROJECTS_DIRECTORY=/opt/docker"] },
           ],
         }),
         {
@@ -94,16 +99,16 @@
               "Environment=ARCANE_PROJECTS_DIRECTORY=/opt/docker",
             ],
           }),
+          dests: () => [{ dest: "/opt/docker", key: "path" }],
         },
         {
           id: "ownership",
           title: "File ownership (PUID/PGID)",
           description: "The service runs as root by default. Set numeric user and group IDs when projects or mounted shares live on storage (NFS or SMB) whose files are owned by a specific account, so Arcane can read and write them.",
           fields: [
-            { key: "puid", label: "PUID (user id)", type: "number", min: "0", placeholder: "1000", required: false },
-            { key: "pgid", label: "PGID (group id)", type: "number", min: "0", placeholder: "1000", required: false },
+            { key: "puid", label: "PUID (user id)", type: "number", min: "0", placeholder: "1000" },
+            { key: "pgid", label: "PGID (group id)", type: "number", min: "0", placeholder: "1000" },
           ],
-          validate: (v) => (v.puid && v.pgid ? [] : ["Enter both a PUID and a PGID, or turn this scenario off."]),
           build: (v) => ({ container: [`Environment=PUID=${v.puid}`, `Environment=PGID=${v.pgid}`] }),
         },
         {
@@ -111,10 +116,9 @@
           title: "Different port",
           description: "The manager publishes port 3552 by default. Remap the host port for a conflict, or publish on loopback only when a reverse proxy on this host connects to it.",
           fields: [
-            { key: "port", label: "Host port", type: "number", min: "1", max: "65535", placeholder: "8443", required: false },
+            { key: "port", label: "Host port", type: "number", min: "1", max: "65535", placeholder: "8443" },
             { key: "loopback", label: "Publish on 127.0.0.1 only", type: "check", required: false, hint: "Use when a reverse proxy on this host connects to Arcane." },
           ],
-          validate: (v) => (v.port ? [] : ["Enter a host port for the port scenario."]),
           build: (v) => ({ container: ["PublishPort=", `PublishPort=${v.loopback ? "127.0.0.1:" : ""}${v.port}:3552`] }),
         },
         {
@@ -144,7 +148,7 @@
             { key: "cpu", label: "CPUQuota (optional)", placeholder: "50%", required: false, pattern: "\\d+%?", patternMessage: "Use a percentage like 50%." },
             { key: "restart", label: "RestartSec (optional)", placeholder: "30s", required: false, pattern: "\\d+(?:ms|s|min)?", patternMessage: "Use a duration like 30s." },
           ],
-          validate: (v) => (v.memory || v.cpu || v.restart ? [] : ["Fill in at least one limit, or turn this scenario off."]),
+          validate: (v) => window.customizerRequireAny(v, ["memory", "cpu", "restart"], "Fill in at least one limit, or turn this scenario off."),
           build: (v) => ({
             service: [
               ...(v.memory ? [`MemoryMax=${v.memory}`] : []),
@@ -153,11 +157,12 @@
             ],
           }),
         },
-        window.dropinSshKeys(),
+        window.customizerSshKeys(),
+        window.customizerAutoUpdate(),
       ],
     };
   </script>
-  <script src="../assets/dropins.js"></script>
-  <script>buildDropinPage();</script>
+  <script src="../assets/install-customizer.js"></script>
+  <script>buildCustomizerPage();</script>
 </body>
 </html>

@@ -6,27 +6,7 @@ Image: `ghcr.io/bryanconradhart/single-purpose-os-base`
 
 ## Install
 
-On a system already managed by bootc, switch to this image and reboot:
-
-```bash
-sudo bootc switch --transport registry ghcr.io/bryanconradhart/single-purpose-os-base:latest
-sudo systemctl reboot
-```
-
-For a clean installation on new hardware, boot a live environment such as the [Fedora Workstation Live image](https://fedoraproject.org), connect to the network, and install the image directly onto the target drive. Identify the drive with `lsblk -o NAME,SIZE,MODEL,TYPE,MOUNTPOINTS` — the command below erases it, so double-check the device path and do not select the live USB:
-
-```bash
-sudo podman run --rm --privileged --pid=host \
-  -v /var/lib/containers:/var/lib/containers \
-  -v /dev:/dev \
-  --security-opt label=type:unconfined_t \
-  ghcr.io/bryanconradhart/single-purpose-os-base:latest \
-  bootc install to-disk --wipe --generic-image /dev/REPLACE_WITH_TARGET_DISK
-```
-
-Reboot, then sign in as `core` with the temporary password `core` and choose a new password. For a headless install, mount your public key into the container with `-v "$HOME/.ssh/id_ed25519.pub:/tmp/key.pub:ro"` and add `--root-ssh-authorized-keys /tmp/key.pub` to the install command; the key authorizes root, and first boot also installs it for `core`. See the root [installation instructions](../../README.md) for the full details.
-
-The base image has no interactive first-boot script or additional setup.
+This image is not meant to be installed directly. It is the common starting point that the [strix-halo-server](https://github.com/BryanConradHart/strix-halo-server) variants and your own images build on — install one of those instead, each with its own installation customizer. To build your own image on this base, see [Building your own image](#building-your-own-image). If you do need to boot the base itself (for example to test a recipe change), the root [installation instructions](../../README.md#install) apply with `ghcr.io/bryanconradhart/single-purpose-os-base` as the image.
 
 ## Running your own containers
 
@@ -50,13 +30,18 @@ sudo systemctl daemon-reload
 sudo systemctl start hello.service
 ```
 
-To have your own Quadlet present from the first boot instead of adding it after login, write the file with any editor, then place it on the target system while installing with `bootc install to-disk`: after the installer finishes and before you reboot, mount the installed system's root partition (check with `lsblk`; for example `/dev/nvme0n1p3`) and copy the file into its `/etc`:
+To have your own Quadlet present from the first boot instead of adding it after login, write the file with any editor, then place it on the target system while installing with `bootc install to-disk`: after the installer finishes and before you reboot, mount the installed system's root partition (check with `lsblk`; for example `/dev/nvme0n1p3`) and copy the file into its `/etc`. The deployment directory contains an unpredictable checksum, so find it with a glob — right after a fresh install there is exactly one:
 
 ```bash
 sudo mkdir -p /mnt/newroot
 sudo mount /dev/REPLACE_WITH_ROOT_PARTITION /mnt/newroot
+shopt -s nullglob   # a glob matching nothing expands to nothing, not a literal '*'
+DEPLOYS=(/mnt/newroot/sysroot/ostree/deploy/*/deploy/*.[0-9])
+shopt -u nullglob
+[ ${#DEPLOYS[@]} -eq 1 ] || { echo "expected exactly one deployment - wrong device?" >&2; exit 1; }
+DEPLOY="${DEPLOYS[0]}"
 sudo install -D -m 0644 hello.container \
-  /mnt/newroot/sysroot/ostree/deploy/*/deploy/*.0/etc/containers/systemd/hello.container
+  "$DEPLOY/etc/containers/systemd/hello.container"
 sudo umount /mnt/newroot
 ```
 
@@ -72,8 +57,7 @@ After installation, upgrades are handled through bootc. Check the current image 
 
 ```bash
 sudo bootc status
-sudo bootc upgrade
-sudo systemctl reboot
+sudo bootc upgrade --apply
 ```
 
 To switch directly to a specific image tag:
@@ -84,3 +68,5 @@ sudo systemctl reboot
 ```
 
 Each build publishes a `latest` tag and a versioned tag in the form `vYYYY.MM.DD-HHMMSS-rRUN_NUMBER`. See the [published image page](https://github.com/BryanConradHart/single-purpose-os/pkgs/container/single-purpose-os-base) for available tags.
+
+The image health-checks each boot after an update and rolls back automatically if the update turns out to be broken — see [Automatic rollback after a failed update](../../README.md#automatic-rollback-after-a-failed-update). Automatic OS updates are opt-in; see [Automatic OS updates](../../README.md#automatic-os-updates-optional-off-by-default).
