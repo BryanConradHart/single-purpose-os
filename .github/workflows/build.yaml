@@ -7,7 +7,7 @@ on:
     branches:
       - main # Triggers a fresh build whenever you push or merge to main
     paths-ignore:
-      - "docs/**" # Generator pages and site docs never ship in the images
+      - "docs/**" # Customizer pages and site docs never ship in the images
       - "*.md" # README/SPEC/DECISIONS edits don't change the images
   workflow_dispatch: # Adds a Run Workflow button in GitHub UI
 

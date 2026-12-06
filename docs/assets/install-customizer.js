@@ -1,4 +1,4 @@
-// Shared engine for the Quadlet drop-in generator pages.
+// Shared engine for the installation customizer pages.
 // Each page defines a SPEC (unit, image, env file, scenarios) and calls buildPage.
 (() => {
   const el = (tag, attrs = {}, children = []) => {
@@ -87,21 +87,23 @@
   };
 
 
-  const spec = window.DROPIN_SPEC;
+  const spec = window.CUSTOMIZER_SPEC;
   let repeatUid = 0;
   const form = document.querySelector("#scenario-form");
   const cards = document.querySelector("#scenarios");
-  const result = document.querySelector("#result");
   const scriptBlock = document.querySelector("#script-block");
   const quickBlock = document.querySelector("#quick-block");
   const downloadZip = document.querySelector("#download-zip");
+  const bundleIntro = document.querySelector("#bundle-intro");
+  const bundleEmpty = document.querySelector("#bundle-empty");
+  const bundleFiles = document.querySelector("#bundle-files");
   const sections = {
-    dropin: document.querySelector("#sec-dropin"),
+    custom: document.querySelector("#sec-custom"),
     volume: document.querySelector("#sec-volume"),
     env: document.querySelector("#sec-env"),
     other: document.querySelector("#sec-other"),
   };
-  if (spec && !spec.bundleName) spec.bundleName = "dropin-files.zip";
+  if (spec && !spec.bundleName) spec.bundleName = "install-customization.zip";
   const scenarioState = new Map();
 
   const fieldInput = (scenario, field, groupInputs) => {
@@ -325,6 +327,8 @@
       if (holder && holder.hidden) continue;
       const value = values[key];
       let message = null;
+      // Visible fields are required by default; fields gated by `showIf` are
+      // skipped while hidden, so this makes them required per backend.
       if (field.required !== false && field.type !== "select" && value === "") {
         message = `Enter a value.`;
       } else if (field.pattern && value !== "" && !new RegExp(`^(?:${field.pattern})$`, field.patternFlags || "").test(value)) {
@@ -364,6 +368,7 @@
     const envLines = [];
     const extraFiles = [];
     const problems = [];
+    const destEntries = [];
     for (const state of scenarioState.values()) {
       if (!state.toggle.checked) continue;
       const groupResults = [];
@@ -375,12 +380,29 @@
           if (control && control.errorEl) showFieldError(group, key, message);
           else scenarioProblems.push(message);
         }
-        groupResults.push({ values, ok: fieldProblems.length === 0 });
+        groupResults.push({ values, ok: fieldProblems.length === 0, group });
       }
-      if (scenarioProblems.length === 0) {
-        if (state.scenario.validate) {
-          const custom = state.scenario.validate(state.repeat ? groupResults.map((g) => g.values) : groupResults[0].values);
-          scenarioProblems = scenarioProblems.concat(custom);
+      // A group with failing fields must never be built, even when the
+      // scenario-level validate() tolerates it (e.g. the volume factory
+      // skips unnamed groups): half-filled repeat groups would otherwise
+      // emit broken files that install.sh then installs.
+      if (groupResults.some((g) => !g.ok) && scenarioProblems.length === 0) {
+        scenarioProblems.push("Fix the highlighted fields in this scenario.");
+      }
+      if (scenarioProblems.length === 0 && state.scenario.validate) {
+        // validate() may return plain strings (shown on the scenario) or
+        // { message, key, groupIndex } objects, which highlight the offending
+        // field so the error sits next to what is wrong.
+        const custom = [].concat(state.scenario.validate(state.repeat ? groupResults.map((g) => g.values) : groupResults[0].values) || []);
+        for (const item of custom) {
+          if (typeof item === "string") { scenarioProblems.push(item); continue; }
+          const group = state.groups[item.groupIndex ?? 0];
+          if (group && group.inputs[item.key]) {
+            showFieldError(group, item.key, item.message);
+            if (!scenarioProblems.length) scenarioProblems.push("Fix the highlighted fields in this scenario.");
+          } else {
+            scenarioProblems.push(item.message);
+          }
         }
       }
       if (scenarioProblems.length) {
@@ -389,16 +411,41 @@
         problems.push(...scenarioProblems);
         continue;
       }
-      const run = (values) => {
+      const run = (result) => {
+        const values = result.values;
         const sub = (line) => line.replace(/\$\{(\w+)\}/g, (_, key) => values[key] !== undefined ? values[key] : `\${${key}}`);
         const built = state.scenario.build(values);
         containerLines.push(...(built.container || []).map(sub));
         serviceLines.push(...(built.service || []).map(sub));
         envLines.push(...(built.env || []).map(sub));
-        extraFiles.push(...(built.files || []).map((file) => ({ ...file, content: file.content.map(sub).join("\n") + "\n" })));
+        extraFiles.push(...(built.files || []).map((file) => ({ ...file, content: (file.raw ? file.content : file.content.map(sub)).join("\n") + "\n" })));
+        if (state.scenario.dests) {
+          for (const d of state.scenario.dests(values) || []) {
+            if (d && d.dest) destEntries.push({ dest: d.dest, key: d.key, group: result.group });
+          }
+        }
       };
-      if (state.repeat) groupResults.forEach((g) => run(g.values));
-      else run(groupResults[0].values);
+      if (state.repeat) groupResults.forEach(run);
+      else run(groupResults[0]);
+    }
+    // Podman rejects duplicate Volume destinations (list entries accumulate,
+    // so neither mount can override the other). Scenarios declare the
+    // container paths they mount via dests(); a collision is reported on
+    // both offending mounts' fields so the error sits next to what is wrong.
+    if (problems.length === 0) {
+      const seenDest = new Map();
+      for (const entry of destEntries) {
+        const earlier = seenDest.get(entry.dest);
+        if (earlier) {
+          const message = `Two mounts use the container path ${entry.dest}.`;
+          for (const e of [earlier, entry]) {
+            if (e.group && e.key) showFieldError(e.group, e.key, message);
+          }
+          problems.push(`Two mounts use the container path ${entry.dest}; change one of their paths or turn one scenario off.`);
+        } else {
+          seenDest.set(entry.dest, entry);
+        }
+      }
     }
     return { containerLines, serviceLines, envLines, extraFiles, problems };
   };
@@ -407,49 +454,64 @@
   // also meant to be copied and pasted by hand. The header explains both
   // paths; everything below it is plain code.
   const renderScript = (fileList) => {
-    const deployRoot = "/mnt/newroot/sysroot/ostree/deploy/*/deploy/*.0";
+    // The deployment dir path contains an unpredictable checksum, so it is
+    // resolved with a glob BEFORE use: a mid-path glob that matches nothing
+    // stays literal and `install -D` would create junk directories named `*`
+    // while exiting 0. nullglob makes a non-matching glob expand to nothing,
+    // and the count check then fails loudly. Exactly one deployment is
+    // required: the script runs right after `bootc install to-disk`, which
+    // wiped the disk; anything else means the wrong device or not a fresh
+    // install, and other deployments are deliberately left untouched.
+    // Post-install steps use offline-capable host-side commands, not `chroot`:
+    // on composefs images (this project's base) a deployment dir's /usr is an
+    // empty mount point, so chrooting into it finds no binaries.
     const lines = [
       "#!/usr/bin/env bash",
       "# Installs the generated drop-in files onto the target disk.",
       "#",
       "# From a live environment, right after the README's",
       "# `bootc install to-disk ... /dev/sdX` step, run:",
-      "#   sudo bash install.sh /dev/sdX",
-      "# (on an already-installed system, pass its root partition instead)",
+      "#   sudo bash install.sh /dev/sdX3",
+      "# (pass the installed system's root partition, not the whole disk;",
+      "# find it with `lsblk`)",
       "#",
       "# Copy-pasting by hand? Skip the next three lines -- they only make",
       "# the file runnable as a script -- and set the device yourself:",
-      "#   INSTALL_DEVICE=/dev/sdX",
+      "#   INSTALL_DEVICE=/dev/sdX3",
       "",
       "set -euo pipefail",
       "cd \"$(dirname \"$0\")\"",
-      'INSTALL_DEVICE="${1:?pass the target device as argument 1, e.g. sudo bash install.sh /dev/sdX}"',
+      'INSTALL_DEVICE="${1:?pass the installed root partition as argument 1, e.g. sudo bash install.sh /dev/sda3 (find it with lsblk)}"',
       "",
       "sudo mkdir -p /mnt/newroot",
-      'sudo mount "$INSTALL_DEVICE" /mnt/newroot',
-      `ls -d ${deployRoot} 2>/dev/null || { echo "no deployment found on $INSTALL_DEVICE - wrong device?" >&2; exit 1; }`,
+      "sudo mount \"$INSTALL_DEVICE\" /mnt/newroot",
+      "trap 'sudo umount /mnt/newroot 2>/dev/null || true' EXIT",
+      "shopt -s nullglob",
+      'DEPLOYS=(/mnt/newroot/sysroot/ostree/deploy/*/deploy/*.[0-9])',
+      "shopt -u nullglob",
+      '[ ${#DEPLOYS[@]} -eq 1 ] || { echo "expected exactly one deployment on $INSTALL_DEVICE (found ${#DEPLOYS[@]}) - wrong device, or not a fresh install?" >&2; exit 1; }',
+      'DEPLOY="${DEPLOYS[0]}"',
       "",
     ];
     for (const file of fileList) {
       lines.push(`sudo install -D -m ${file.mode} ${file.name} \\`);
-      lines.push(`  ${deployRoot}/${file.dest}`);
+      lines.push(`  "$DEPLOY/${file.dest}"`);
       if (file.after) lines.push(file.after);
       lines.push("");
     }
-    lines.push("sudo umount /mnt/newroot");
     lines.push('echo "Done. Reboot and remove the live environment."');
     return lines.join("\n") + "\n";
   };
 
   // Snippet for people who downloaded the .zip: list candidate devices,
-  // unpack, and run the script against the chosen one.
+  // unpack, and run the script against the installed root partition.
   const renderQuick = () => [
-    "# List candidate devices; pick the disk you installed to (never the live USB)",
+    "# List candidate devices; pick the installed root partition (never the live USB)",
     "lsblk -o NAME,SIZE,MODEL,TYPE,MOUNTPOINTS",
     "",
-    `sudo unzip -o ~/${spec.bundleName} -d dropin`,
-    "sudo bash dropin/install.sh /dev/REPLACE_WITH_TARGET_DEVICE",
-    "rm -rf dropin",
+    `sudo unzip -o ~/${spec.bundleName} -d custom`,
+    "sudo bash custom/install.sh /dev/REPLACE_WITH_ROOT_PARTITION",
+    "rm -rf custom",
   ].join("\n") + "\n";
 
 
@@ -470,6 +532,14 @@
       setTimeout(() => { btn.textContent = original; }, 1200);
     });
   };
+
+  // For "at least one of these optional fields must be filled" rules: flag
+  // every blank candidate so the error sits on the fields that are empty.
+  const requireAny = (values, keys, message) =>
+    keys.some((key) => values[key])
+      ? []
+      : keys.map((key) => ({ message, key }));
+  window.customizerRequireAny = requireAny;
 
   // GitHub-style file block: name plus Copy/Download buttons in a header bar
   // over the file content, so each button is visibly bound to its file.
@@ -499,7 +569,24 @@
     section.replaceChildren(el("h4", { class: "group-title", text: title }), ...blocks.map(fileBlock));
   };
 
+  const setBundleEnabled = (enabled) => {
+    if (!downloadZip) return;
+    downloadZip.classList.toggle("is-disabled", !enabled);
+    if (enabled) downloadZip.removeAttribute("aria-disabled");
+    else downloadZip.setAttribute("aria-disabled", "true");
+  };
+
+  if (downloadZip) {
+    downloadZip.addEventListener("click", (event) => {
+      if (downloadZip.classList.contains("is-disabled")) event.preventDefault();
+    });
+  }
+
   const refresh = () => {
+    // Revoke the previous render's blob URLs before building new ones;
+    // revoking after would kill the links this render just created.
+    blockUrls.forEach((url) => URL.revokeObjectURL(url));
+    blockUrls = [];
     updateVisibility();
     clearFieldErrors();
     const { containerLines, serviceLines, envLines, extraFiles, problems } = assemble();
@@ -507,61 +594,74 @@
     errors.textContent = problems.length
       ? "Fix the highlighted fields above to generate your files."
       : "";
-    if (problems.length) {
-      result.hidden = true;
+    const anyScenario = [...scenarioState.values()].some((state) => state.toggle.checked);
+    // The unpack-and-run snippet and the (disabled) download are always on the
+    // page, so someone holding a previously built .zip needs nothing else.
+    // Everything else appears once a scenario is enabled and every field is valid.
+    const ready = anyScenario && problems.length === 0;
+    if (bundleEmpty) {
+      bundleEmpty.textContent = "Enable a scenario above to generate your files.";
+      bundleEmpty.hidden = anyScenario;
+    }
+    if (bundleIntro) bundleIntro.hidden = !ready;
+    if (bundleFiles) bundleFiles.hidden = !ready;
+    setBundleEnabled(ready);
+    quickBlock.replaceChildren(fileBlock({ name: "unpack and run", text: renderQuick(), downloadName: null, downloadLabel: "" }));
+    if (!ready) {
+      // Drop the previous render's blocks; their blob URLs are already gone.
+      for (const section of Object.values(sections)) section?.replaceChildren();
+      scriptBlock.hidden = true;
       return;
     }
-    const anyScenario = [...scenarioState.values()].some((state) => state.toggle.checked);
-    result.hidden = !anyScenario;
-    if (!anyScenario) return;
+    // The main container drop-in only exists when a scenario contributes
+    // container/service lines; scenarios that ship their own files (e.g.
+    // automatic updates) must not force out an empty 20-custom.conf.
+    const hasDropin = containerLines.length > 0 || serviceLines.length > 0;
     const dropin = ["# 20-custom.conf"];
     if (containerLines.length) dropin.push("[Container]", ...containerLines);
     if (serviceLines.length) {
       if (dropin.length) dropin.push("");
       dropin.push("[Service]", ...serviceLines);
     }
-    const dropinText = dropin.join("\n") + "\n";
+    const dropinText = hasDropin ? dropin.join("\n") + "\n" : "";
     const envText = envLines.length ? envLines.join("\n") + "\n" : "";
     const deployDest = (file) => file.dest || `etc/containers/systemd/${file.name}`;
     // Everything install.sh installs, in install order: drop-in, extras, env file.
     const fileList = [
-      { name: "20-custom.conf", dest: `etc/containers/systemd/${spec.unit}.container.d/20-custom.conf`, mode: "0644" },
+      ...(hasDropin ? [{ name: "20-custom.conf", dest: `etc/containers/systemd/${spec.unit}.container.d/20-custom.conf`, mode: "0644" }] : []),
       ...extraFiles.map((file) => ({ name: file.name, dest: deployDest(file), mode: file.mode || "0644", after: file.after })),
     ];
     if (envLines.length) fileList.push({ name: spec.envFile.localName, dest: spec.envFile.path.replace(/^\/+/, ""), mode: "0600" });
     const scriptText = renderScript(fileList);
-    renderSection(sections.dropin, "Drop-in", [{ name: "20-custom.conf", text: dropinText }]);
+    renderSection(sections.custom, "Drop-in", hasDropin ? [{ name: "20-custom.conf", text: dropinText }] : []);
     renderSection(sections.volume, "Volume files", extraFiles.filter((file) => file.name.endsWith(".volume")).map((file) => ({ name: file.name, text: file.content })));
     renderSection(sections.env, "Environment file", envLines.length ? [{ name: spec.envFile.localName, text: envText }] : []);
     renderSection(sections.other, "Additional files", extraFiles.filter((file) => !file.name.endsWith(".volume")).map((file) => ({ name: file.name, text: file.content })));
     scriptBlock.hidden = false;
     scriptBlock.replaceChildren(fileBlock({ name: "install.sh", text: scriptText }));
-    quickBlock.hidden = false;
-    quickBlock.replaceChildren(fileBlock({ name: "unpack and run", text: renderQuick(), downloadName: null, downloadLabel: "" }));
     // The .zip always exists: install.sh plus every supporting file.
     if (downloadZip) {
       if (downloadZip.dataset.url) URL.revokeObjectURL(downloadZip.dataset.url);
       const zipFiles = [
         { name: "install.sh", content: scriptText, mode: 0o100755 },
-        { name: "20-custom.conf", content: dropinText },
-        ...extraFiles.map((file) => ({ name: file.name, content: file.content })),
-        ...(envLines.length ? [{ name: spec.envFile.localName, content: envText }] : []),
+        ...(hasDropin ? [{ name: "20-custom.conf", content: dropinText }] : []),
+        ...extraFiles.map((file) => ({ name: file.name, content: file.content, ...(file.mode ? { mode: parseInt(file.mode, 8) } : {}) })),
+        ...(envLines.length ? [{ name: spec.envFile.localName, content: envText, mode: 0o100600 }] : []),
       ];
       const url = URL.createObjectURL(makeZip(zipFiles));
       downloadZip.dataset.url = url;
       downloadZip.href = url;
       downloadZip.download = spec.bundleName;
     }
-    blockUrls.forEach((url) => URL.revokeObjectURL(url));
-    blockUrls = [];
   };
 
-  window.buildDropinPage = () => {
+  window.buildCustomizerPage = () => {
     document.title = spec.title;
     document.querySelector("h1").textContent = spec.title;
     document.querySelector("#intro").innerHTML = spec.intro;
     for (const scenario of spec.scenarios) cards.appendChild(renderScenario(scenario));
     const generate = document.querySelector("#generate");
     if (generate) generate.addEventListener("click", refresh);
+    refresh();
   };
 })();

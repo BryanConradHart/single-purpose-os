@@ -30,9 +30,9 @@ Reboot, then sign in as `core` with the temporary password `core` and choose a n
 
 ## Install with customization
 
-A drop-in can be applied to a running system, or during a bare-metal install as shown above, where it is active from the first boot. The [drop-in generator](https://bryanconradhart.github.io/single-purpose-os/dropins/arcane-manager.html) builds the files for the common scenarios — moving projects to a host path, setting the URL the manager is reached at, changing the published port, supplying your own encryption key in a root-only env file, and more — and presents the exact commands that copy them into the installed system before you reboot. Setup writes its own `10-` files to the same directory; yours sort at `20-` or higher and setup never touches them, and on login it asks only for required values you haven't supplied.
+A drop-in can be applied to a running system, or during a bare-metal install as shown above, where it is active from the first boot. The [installation customizer](https://bryanconradhart.github.io/single-purpose-os/install/arcane-manager.html) builds the files for the common scenarios — moving projects to a host path, setting the URL the manager is reached at, changing the published port, supplying your own encryption key in a root-only env file, and more — and presents the exact commands that copy them into the installed system before you reboot. Setup writes its own `10-` files to the same directory; yours sort at `20-` or higher and setup never touches them, and on login it asks only for required values you haven't supplied.
 
-To customize beyond the generator's scenarios, write drop-ins by hand following the [customization guide](../../README.md#customizing-services-with-quadlet-drop-ins) — merge rules, list resets, and env-file handling are covered there. Never copy the whole shipped unit into `/etc` to edit it: the copy blocks all future updates to the service.
+To customize beyond the customizer's scenarios, write drop-ins by hand following the [customization guide](../../README.md#customizing-services-with-quadlet-drop-ins) — merge rules, list resets, and env-file handling are covered there. Never copy the whole shipped unit into `/etc` to edit it: the copy blocks all future updates to the service.
 
 ## Setup after first login
 
@@ -48,7 +48,7 @@ sudo podman exec arcane-manager cat /app/data/initial-admin-password
 
 Restrict access to trusted administrators; use HTTPS through a reverse proxy when accessing the manager remotely.
 
-To change the URL later, set `ARCANE_APP_URL` in a drop-in of your own — inline values win over setup's env file, and your change stays separate from the file holding the encryption key (see the [drop-in generator](https://bryanconradhart.github.io/single-purpose-os/dropins/arcane-manager.html) or the [customization guide](../../README.md#customizing-services-with-quadlet-drop-ins)) — then apply it:
+To change the URL later, set `ARCANE_APP_URL` in a drop-in of your own — inline values win over setup's env file, and your change stays separate from the file holding the encryption key (see the [installation customizer](https://bryanconradhart.github.io/single-purpose-os/install/arcane-manager.html) or the [customization guide](../../README.md#customizing-services-with-quadlet-drop-ins)) — then apply it:
 
 ```bash
 sudo systemctl daemon-reload
@@ -64,8 +64,7 @@ The manager's data persists across operating-system updates.
 Update the operating system image with bootc:
 
 ```bash
-sudo bootc upgrade
-sudo systemctl reboot
+sudo bootc upgrade --apply
 ```
 
 To pin a specific build, switch to its versioned image tag:
@@ -76,3 +75,5 @@ sudo systemctl reboot
 ```
 
 See the [published image page](https://github.com/BryanConradHart/single-purpose-os/pkgs/container/single-purpose-os-arcane-manager) for available tags. Arcane Manager's container image updates itself through Podman's automatic update service. See the [Arcane installation guide](https://getarcane.app/docs/get-started/installation), the [Podman setup guide](https://getarcane.app/docs/podman/setup), and the [agents guide](https://getarcane.app/docs/remote/agents) for administration and remote environment setup.
+
+The image health-checks each boot after an update and rolls back automatically if the update turns out to be broken — see [Automatic rollback after a failed update](../../README.md#automatic-rollback-after-a-failed-update). To have updates apply themselves inside a quiet window instead of running `bootc upgrade` by hand, turn on the "Automatic OS updates" scenario in the [installation customizer](https://bryanconradhart.github.io/single-purpose-os/install/arcane-manager.html); see [Automatic OS updates](../../README.md#automatic-os-updates-optional-off-by-default).

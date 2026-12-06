@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Wait until the named Podman container reports "running".
+# Usage: greenboot-check-container IMAGE NAME [POLL]
+#
+# Normal case: the app image is cached, the container starts within seconds,
+# and RUNNING_DEADLINE (default 60s) is generous headroom.
+#
+# Exception: the first boot after a `bootc switch` has no cached app image, so
+# the Quadlet unit's `podman run` pulls it in-line; that can take many minutes
+# and looks identical to "container never starts". We detect it by the image
+# still being absent from local storage and allow PULL_DEADLINE (default 600s)
+# instead. The healthcheck unit ships a TimeoutStartSec drop-in above
+# RUNNING_DEADLINE + PULL_DEADLINE so slow pulls are not killed mid-flight.
+set -uo pipefail
+
+image=${1:?usage: greenboot-check-container IMAGE NAME [POLL]}
+name=${2:?usage: greenboot-check-container IMAGE NAME [POLL]}
+poll=${3:-5}
+running_deadline=${RUNNING_DEADLINE:-60}
+pull_deadline=${PULL_DEADLINE:-600}
+
+waiting_for_image=0
+deadline=$running_deadline
+
+while ! podman ps --filter "name=^${name}$" --format '{{.Names}}' 2>/dev/null | grep -qx "$name"; do
+  if (( ! waiting_for_image )) && ! podman image exists "$image" 2>/dev/null; then
+    waiting_for_image=1
+    deadline=$(( SECONDS + pull_deadline ))
+    echo "image ${image} not in local storage; waiting for first-boot pull"
+  fi
+  if (( SECONDS >= deadline )); then
+    echo "container ${name} is not running after ${SECONDS}s"
+    exit 1
+  fi
+  sleep "$poll"
+done

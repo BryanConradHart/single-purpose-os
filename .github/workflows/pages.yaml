@@ -1,4 +1,4 @@
-name: Publish drop-in generator pages
+name: Publish installation customizer pages
 
 on:
   push:

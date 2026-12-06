@@ -3,11 +3,14 @@ modules:
     install:
       packages:
         - jq
+        - greenboot
+        - greenboot-default-health-checks
 
   - type: systemd
     system:
       enabled:
         - podman-restart.service
+        - greenboot-healthcheck.service
 
   - type: files
     files:
@@ -21,6 +24,16 @@ modules:
         destination: /usr/libexec/spos-quadlet-env.sh
       - source: spos-ssh-keys.service
         destination: /usr/lib/systemd/system/spos-ssh-keys.service
+      - source: greenboot.conf
+        destination: /etc/greenboot/greenboot.conf
+      - source: greenboot-check-boot.sh
+        destination: /usr/lib/greenboot/check/required.d/90-boot-health-check.sh
+      - source: greenboot-check-update-platform.sh
+        destination: /usr/lib/greenboot/check/wanted.d/90-bootc-update-platform-check.sh
+      - source: greenboot-check-container
+        destination: /usr/libexec/greenboot-check-container
+      - source: greenboot-healthcheck-timeout.conf
+        destination: /usr/lib/systemd/system/greenboot-healthcheck.service.d/20-timeout.conf
 
   - type: systemd
     system:
@@ -32,6 +45,8 @@ modules:
       - provision-user.sh
     snippets:
       - chmod 0755 /usr/libexec/spos-ssh-keys.sh
+      - chmod 0755 /usr/libexec/greenboot-check-container
+      - chmod 0755 /usr/lib/greenboot/check/required.d/*.sh /usr/lib/greenboot/check/wanted.d/*.sh
       - |
         set -euo pipefail
         policy=/etc/containers/policy.json
