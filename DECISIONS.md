@@ -152,3 +152,22 @@ The four upstream units ship unmodified under `/usr/share/containers/systemd/use
 - The unprivileged-port sysctl must be host-wide: rootless `pasta` binds the published ports in the host network namespace as `core`.
 - Every unit is gated on the gate file because an unconfigured Pangolin crash-loops (it refuses to start without `config.yml`), and a crash-looping purpose service fails greenboot and trips rollback; a conditioned skip is the honest "not configured yet" state, same as the other variants.
 - Recording this because the natural reading of "reuse upstream" is "copy the guide's layout", which would put secrets in the home dir and leave the stack dead until someone logs in.
+
+## 0009. Pangolin's ports are opened by the image, never by shipping firewalld zone files
+
+### Context
+
+The Pangolin pod publishes 80/tcp, 443/tcp and 51820/21820/udp, and the base image (uCore) installs firewalld with the Fedora server profile while leaving the service disabled, so inbound is unrestricted by default. The obvious way to guarantee the ports stay reachable is to ship zone files under `/usr/lib/firewalld/zones/` that reference them; the alternative the docs took was telling users to open the ports themselves.
+
+### Decision
+
+The image ships only a firewalld *service* definition (`/usr/lib/firewalld/services/pangolin.xml`) and a drop-in on `firewalld.service` whose `ExecStartPost` adds that service to whatever zone firewalld already reports as default. No zone file is shipped, and nothing enables or starts firewalld. The variant README says the ports are handled rather than listing them as a manual step.
+
+### Rationale
+
+- firewalld has no drop-ins for zones: a file in `/etc` (or `/usr/lib`) fully replaces the packaged one, so shipping a copy of `FedoraServer.xml`/`public.xml` freezes Fedora's definition against future image updates, and a copy that drifts from the real one can drop `ssh` and lock a headless host out.
+- Adding to the *current* default zone rather than naming one means the image keeps working if the user changes zones, and it never overrides their choice.
+- Running from `firewalld.service`'s `ExecStartPost` makes it self-maintaining: enabling firewalld later takes effect on that start instead of waiting for a reboot, and while firewalld stays disabled none of it runs, so the default stays untouched.
+- The adder always exits 0 and adds at runtime as well as permanently: a failing `ExecStartPost` would fail firewalld itself, and `firewall-cmd --reload` would trigger `FlushAllOnReload` and wipe the rules netavark added for Podman's rootless port forwarding.
+- Rootless published ports are not blocked by firewalld's own settings (`StrictForwardPorts` does not apply to rootless), and netavark auto-trusts Podman subnets, so the default zone is the only thing that can drop these ports.
+- Recording this because "ship the zone files the image owns" is the intuitive fix and is the one option that can brick remote access.
