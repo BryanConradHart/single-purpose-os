@@ -11,6 +11,7 @@ This repository is the hardware-neutral sibling of [strix-halo-server](https://g
 | [Base](variants/base/README.md) | `ghcr.io/bryanconradhart/single-purpose-os-base` | Minimal platform image. A starting point for downstream images such as strix-halo-server, not a workload. |
 | [Arcane Manager](variants/arcane-manager/README.md) | `ghcr.io/bryanconradhart/single-purpose-os-arcane-manager` | [Arcane](https://github.com/getarcaneapp/arcane) for administering local and remote container environments. |
 | [Arcane Agent](variants/arcane-agent/README.md) | `ghcr.io/bryanconradhart/single-purpose-os-arcane-agent` | The [Arcane agent](https://github.com/getarcaneapp/arcane) for hosts that connect outbound to Arcane Manager. |
+| [Pangolin](variants/pangolin/README.md) | `ghcr.io/bryanconradhart/single-purpose-os-pangolin` | [Pangolin](https://pangolin.net) with Traefik and Gerbil, running rootless with zero-trust tunneling. |
 
 ## Install
 

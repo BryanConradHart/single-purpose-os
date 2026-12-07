@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Pangolin installation customizer</title>
+  <link rel="stylesheet" href="../assets/install-customizer.css">
+</head>
+<body>
+  <main>
+    <h1>Pangolin installation customizer</h1>
+    <p id="intro"></p>
+    <p class="hint warning">Every value stays in this browser: the page never submits, transmits, or stores what you enter. The generated files contain your credentials; keep them private.</p>
+
+    <form id="scenario-form" onsubmit="return false">
+      <div id="scenarios"></div>
+    </form>
+
+    <p id="errors" class="error" role="alert" hidden></p>
+
+    <section id="result" class="card" aria-live="polite">
+      <p class="hint live-note">Updates live as you edit the form above.</p><h2>Install bundle</h2>
+      <div id="mode-field" hidden></div>
+      <p id="bundle-intro" hidden></p>
+      <div id="quick-block"></div>
+      <p class="zip-line"><a id="download-zip" class="button" download>Download .zip bundle</a></p>
+      <div id="script-block" hidden></div>
+      <p class="hint">See the <a href="https://github.com/BryanConradHart/single-purpose-os/blob/main/variants/pangolin/README.md#customization">variant README</a> for the full install flow.</p>
+
+      <div id="bundle-files" hidden>
+        <hr class="section-rule">
+
+        <h3>Generated files</h3>
+        <p class="hint">Prefer to do it by hand? Each file is below with its own Copy and Download buttons. The script above does the same installs for you.</p>
+        <div id="sec-custom" hidden></div>
+        <div id="sec-volume" hidden></div>
+        <div id="sec-env" hidden></div>
+        <div id="sec-other" hidden></div>
+      </div>
+    </section>
+  </main>
+  <script src="../assets/install-customizer-volumes.js"></script>
+  <script src="../assets/install-customizer-ssh.js"></script>
+  <script src="../assets/install-customizer-auto-update.js"></script>
+  <script>
+    // The three config files are the ones the Pangolin Quadlets guide ships
+    // (mirroring fosrl/pangolin install/config), with the marked placeholders
+    // replaced by your values. The stack runs rootless as `core`, so every
+    // generated file under /etc/pangolin/config is chowned to uid 1000 after
+    // install (the units mount that tree and the containers write into it).
+    const chownFresh = 'sudo chown -R 1000:1000 "$DEPLOY/etc/pangolin/config"';
+    const chownLive = "sudo chown -R core:core /etc/pangolin/config";
+
+    window.CUSTOMIZER_SPEC = {
+      title: "Pangolin installation customizer",
+      unit: "pangolin",
+      image: "ghcr.io/bryanconradhart/single-purpose-os-pangolin",
+      bundleName: "pangolin-custom.zip",
+      // The shipped units are rootless user Quadlets for uid 1000, so the
+      // generated drop-in must land in the user-unit tree, not the rootful one.
+      dropinDir: "etc/containers/systemd/users/1000",
+      intro: "Build Pangolin's machine configuration: the dashboard and base domains, the server secret, and Let's Encrypt contact email produce <code>config.yml</code> and the two Traefik files. <strong>The stack stays stopped until this configuration exists</strong>, so you must supply it (here or by hand) before Pangolin runs. After the machine is up, read the one-time setup token from the Pangolin logs and finish the first-admin setup in the browser.",
+      scenarios: [
+        {
+          id: "core-config",
+          title: "Pangolin configuration",
+          description: "Domains, server secret, and Let's Encrypt email. This generates <code>/etc/pangolin/config/config.yml</code>, <code>traefik/traefik_config.yml</code>, and <code>traefik/dynamic_config.yml</code> — the files the stack needs to start. Fill this in unless you have your own copies of those files.",
+          fields: [
+            { key: "dashboard", label: "Dashboard hostname", placeholder: "pangolin.example.com", pattern: "[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+", patternMessage: "Enter a hostname like pangolin.example.com." },
+            { key: "base_domain", label: "Base domain", placeholder: "example.com", pattern: "[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+", patternMessage: "Enter a domain like example.com." },
+            { key: "secret", label: "Server secret", type: "secret", pattern: "[A-Za-z0-9_\\-+/=]{32,}", patternMessage: "Use at least 32 characters of random text.", generate: () => randomHex(32), generateLabel: "Generate a secret" },
+            { key: "acme_email", label: "Let's Encrypt email", type: "email", pattern: "[^@\\s]+@[^@\\s]+\\.[A-Za-z]{2,}", patternMessage: "Enter a valid email address." },
+            { key: "no_tunnel", label: "Tunneling off (no Gerbil)", type: "check", required: false, hint: "Skip the Gerbil tunnel container and the `gerbil` block: expose Traefik directly. Use when every resource lives on this host's network." },
+            { key: "smtp_host", label: "SMTP host (optional)", required: false, placeholder: "smtp.example.com", hint: "Fill the SMTP fields only if Pangolin should send email (invites and verification)." },
+            { key: "smtp_port", label: "SMTP port (optional)", type: "number", required: false, placeholder: "587" },
+            { key: "smtp_user", label: "SMTP user (optional)", required: false },
+            { key: "smtp_pass", label: "SMTP password (optional)", type: "secret", required: false },
+            { key: "no_reply", label: "From address (optional)", required: false, placeholder: "noreply@example.com", pattern: "[^@\\s]+@[^@\\s]+\\.[A-Za-z]{2,}", patternMessage: "Enter a valid email address." },
+          ],
+          validate: (v) => {
+            const keys = ["smtp_host", "smtp_port", "smtp_user", "smtp_pass", "no_reply"];
+            const filled = keys.filter((k) => v[k]);
+            if (filled.length === 0 || filled.length === keys.length) return [];
+            return keys.filter((k) => !v[k]).map((key) => ({ key, message: "Fill in all SMTP fields, or leave them all blank." }));
+          },
+          build: (v) => {
+            const config = [];
+            if (!v.no_tunnel) {
+              config.push(
+                "gerbil:",
+                "    start_port: 51820",
+                `    base_endpoint: "${v.dashboard}"`,
+                "",
+              );
+            }
+            config.push(
+              "app:",
+              `    dashboard_url: "https://${v.dashboard}"`,
+              '    log_level: "info"',
+              "    telemetry:",
+              "        anonymous_usage: true",
+              "",
+              "domains:",
+              "    domain1:",
+              `        base_domain: "${v.base_domain}"`,
+              "",
+              "server:",
+              `    secret: "${v.secret}"`,
+              "    cors:",
+              `        origins: ["https://${v.dashboard}"]`,
+              '        methods: ["GET", "POST", "PUT", "DELETE", "PATCH"]',
+              '        allowed_headers: ["X-CSRF-Token", "Content-Type"]',
+              "        credentials: false",
+            );
+            if (v.smtp_host) {
+              config.push(
+                "",
+                "email:",
+                `    smtp_host: "${v.smtp_host}"`,
+                `    smtp_port: ${v.smtp_port}`,
+                `    smtp_user: "${v.smtp_user}"`,
+                `    smtp_pass: "${v.smtp_pass}"`,
+                `    no_reply: "${v.no_reply}"`,
+              );
+            }
+            config.push(
+              "",
+              "flags:",
+              `    require_email_verification: ${v.smtp_host ? "true" : "false"}`,
+              "    disable_signup_without_invite: true",
+              "    disable_user_create_org: false",
+              "    allow_raw_resources: true",
+            );
+
+            const traefik = [
+              "api:",
+              "  insecure: true",
+              "  dashboard: true",
+              "",
+              "providers:",
+              "  http:",
+              '    endpoint: "http://localhost:3001/api/v1/traefik-config"',
+              '    pollInterval: "5s"',
+              "  file:",
+              '    filename: "/etc/traefik/dynamic_config.yml"',
+              "",
+              "experimental:",
+              "  plugins:",
+              "    badger:",
+              '      moduleName: "github.com/fosrl/badger"',
+              '      version: "v1.4.0" # Check github.com/fosrl/badger for the latest release.',
+              "",
+              "log:",
+              '  level: "INFO"',
+              '  format: "common"',
+              "  maxSize: 100",
+              "  maxBackups: 3",
+              "  maxAge: 3",
+              "  compress: true",
+              "",
+              "certificatesResolvers:",
+              "  letsencrypt:",
+              "    acme:",
+              "      httpChallenge:",
+              "        entryPoint: web",
+              '      storage: "/letsencrypt/acme.json"',
+              '      caServer: "https://acme-v02.api.letsencrypt.org/directory"',
+              `      email: "${v.acme_email}"`,
+              "",
+              "entryPoints:",
+              "  web:",
+              '    address: ":80"',
+              "  websecure:",
+              '    address: ":443"',
+              "    transport:",
+              "      respondingTimeouts:",
+              '        readTimeout: "30m"',
+              "    # Uncomment to enable HTTP/3. You must also expose 443/udp in services.pod.",
+              "    # http3:",
+              "    #   advertisedPort: 443",
+              "    http:",
+              "      tls:",
+              '        certResolver: "letsencrypt"',
+              "      encodedCharacters:",
+              "        allowEncodedSlash: true",
+              "        allowEncodedQuestionMark: true",
+              "",
+              "serversTransport:",
+              "  insecureSkipVerify: true",
+              "",
+              "ping:",
+              '  entryPoint: "web"',
+            ];
+
+            const h = `Host(\`${v.dashboard}\`)`;
+            const dynamic = [
+              "http:",
+              "  middlewares:",
+              "    badger:",
+              "      plugin:",
+              "        badger:",
+              "          disableForwardAuth: true",
+              "    redirect-to-https:",
+              "      redirectScheme:",
+              "        scheme: https",
+              "",
+              "  routers:",
+              "    main-app-router-redirect:",
+              `      rule: "${h}"`,
+              "      service: next-service",
+              "      entryPoints:",
+              "        - web",
+              "      middlewares:",
+              "        - redirect-to-https",
+              "        - badger",
+              "",
+              "    next-router:",
+              `      rule: "${h} && !PathPrefix(\`/api/v1\`)"`,
+              "      service: next-service",
+              "      entryPoints:",
+              "        - websecure",
+              "      middlewares:",
+              "        - badger",
+              "      tls:",
+              "        certResolver: letsencrypt",
+              "",
+              "    api-router:",
+              `      rule: "${h} && PathPrefix(\`/api/v1\`)"`,
+              "      service: api-service",
+              "      entryPoints:",
+              "        - websecure",
+              "      middlewares:",
+              "        - badger",
+              "      tls:",
+              "        certResolver: letsencrypt",
+              "",
+              "    ws-router:",
+              `      rule: "${h}"`,
+              "      service: api-service",
+              "      entryPoints:",
+              "        - websecure",
+              "      middlewares:",
+              "        - badger",
+              "      tls:",
+              "        certResolver: letsencrypt",
+              "",
+              "  services:",
+              "    next-service:",
+              "      loadBalancer:",
+              "        servers:",
+              '          - url: "http://localhost:3002"',
+              "",
+              "    api-service:",
+              "      loadBalancer:",
+              "        servers:",
+              '          - url: "http://localhost:3000"',
+              "",
+              "tcp:",
+              "  serversTransports:",
+              "    pp-transport-v1:",
+              "      proxyProtocol:",
+              "        version: 1",
+              "    pp-transport-v2:",
+              "      proxyProtocol:",
+              "        version: 2",
+            ];
+
+            const files = [
+              {
+                name: "config.yml",
+                dest: "etc/pangolin/config/config.yml",
+                mode: "0600",
+                raw: true,
+                content: config,
+                after: chownFresh,
+                afterLive: chownLive,
+              },
+              {
+                name: "traefik_config.yml",
+                dest: "etc/pangolin/config/traefik/traefik_config.yml",
+                mode: "0644",
+                raw: true,
+                content: traefik,
+                after: chownFresh,
+                afterLive: chownLive,
+              },
+              {
+                name: "dynamic_config.yml",
+                dest: "etc/pangolin/config/traefik/dynamic_config.yml",
+                mode: "0644",
+                raw: true,
+                content: dynamic,
+                after: chownFresh,
+                afterLive: chownLive,
+              },
+            ];
+            if (v.no_tunnel) {
+              // Stop Gerbil without touching the shipped unit: an unsatisfiable
+              // condition in a user drop-in leaves the service "conditioned" and
+              // the pod still comes up with pangolin and traefik only.
+              files.push({
+                name: "gerbil-20-no-tunnel.conf",
+                dest: "etc/containers/systemd/users/1000/gerbil.container.d/20-no-tunnel.conf",
+                mode: "0644",
+                content: ["[Unit]", "# Added by the Pangolin installation customizer: tunneling is off.", "# This path can never exist, so the condition always fails and systemd", "# skips the unit (the pod still starts pangolin and traefik).", "ConditionPathExists=/this/host/uses/no/tunnel"],
+              });
+            }
+            return { files };
+          },
+        },
+        {
+          id: "limits",
+          title: "Resource limits",
+          description: "Optionally cap Pangolin's memory or CPU, or lengthen the restart delay. Leave blank to keep the defaults.",
+          fields: [
+            { key: "memory", label: "MemoryMax (optional)", placeholder: "1G", required: false, pattern: "\\d+[KMG]?", patternMessage: "Use a size like 512M or 2G." },
+            { key: "cpu", label: "CPUQuota (optional)", placeholder: "50%", required: false, pattern: "\\d+%?", patternMessage: "Use a percentage like 50%." },
+            { key: "restart", label: "RestartSec (optional)", placeholder: "30s", required: false, pattern: "\\d+(?:ms|s|min)?", patternMessage: "Use a duration like 30s." },
+          ],
+          validate: (v) => window.customizerRequireAny(v, ["memory", "cpu", "restart"], "Fill in at least one limit, or turn this scenario off."),
+          build: (v) => ({
+            service: [
+              ...(v.memory ? [`MemoryMax=${v.memory}`] : []),
+              ...(v.cpu ? [`CPUQuota=${v.cpu}`] : []),
+              ...(v.restart ? [`RestartSec=${v.restart}`] : []),
+            ],
+          }),
+        },
+        window.customizerSshKeys(),
+        window.customizerAutoUpdate(),
+      ],
+    };
+  </script>
+  <script src="../assets/install-customizer.js"></script>
+  <script>buildCustomizerPage();</script>
+</body>
+</html>

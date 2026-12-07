@@ -1,0 +1,54 @@
+name: single-purpose-os-pangolin
+description: Single-purpose bootc image for homelabs running Pangolin behind Traefik with the Gerbil tunnel
+base-image: ghcr.io/ublue-os/ucore
+image-version: stable
+
+modules:
+  - from-file: ../../../shared/spos-modules.yml
+
+  - type: files
+    files:
+      # The four Quadlet units are upstream's (fosrl/pangolin install/config,
+      # mirrored by docs.pangolin.net's Podman Quadlets guide), shipped in
+      # the distro path for core's user manager (uid 1000). All image-specific
+      # adaptations live in the 10-image.conf drop-ins, so an upstream change
+      # stays a one-file diff per unit.
+      - source: services.pod
+        destination: /usr/share/containers/systemd/users/1000/services.pod
+      - source: pangolin.container
+        destination: /usr/share/containers/systemd/users/1000/pangolin.container
+      - source: gerbil.container
+        destination: /usr/share/containers/systemd/users/1000/gerbil.container
+      - source: traefik.container
+        destination: /usr/share/containers/systemd/users/1000/traefik.container
+      - source: services.pod.d-10-image.conf
+        destination: /usr/share/containers/systemd/users/1000/services.pod.d/10-image.conf
+      - source: pangolin.container.d-10-image.conf
+        destination: /usr/share/containers/systemd/users/1000/pangolin.container.d/10-image.conf
+      - source: gerbil.container.d-10-image.conf
+        destination: /usr/share/containers/systemd/users/1000/gerbil.container.d/10-image.conf
+      - source: traefik.container.d-10-image.conf
+        destination: /usr/share/containers/systemd/users/1000/traefik.container.d/10-image.conf
+      - source: pangolin.tmpfiles.conf
+        destination: /usr/lib/tmpfiles.d/pangolin.conf
+      - source: 60-pangolin-ports.sysctl.conf
+        destination: /usr/lib/sysctl.d/60-pangolin-ports.conf
+      - source: 90-pangolin-setup-notice.sh
+        destination: /etc/profile.d/90-pangolin-setup-notice.sh
+      - source: greenboot-check-pangolin.sh
+        destination: /usr/lib/greenboot/check/required.d/95-purpose-check.sh
+
+  - type: script
+    scripts:
+      - pangolin-prepare.sh
+    snippets:
+      - chmod 0755 /usr/lib/greenboot/check/required.d/95-purpose-check.sh
+
+  - type: systemd
+    user:
+      enabled:
+        # Podman ships this timer for the user manager; it restarts units
+        # marked AutoUpdate=registry when an image digest changes. Linger
+        # (baked by pangolin-prepare.sh) makes core's manager run at boot,
+        # so updates apply with no login.
+        - podman-auto-update.timer

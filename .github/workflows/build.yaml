@@ -43,6 +43,8 @@ jobs:
             image: single-purpose-os-arcane-manager
           - variant: arcane-agent
             image: single-purpose-os-arcane-agent
+          - variant: pangolin
+            image: single-purpose-os-pangolin
     permissions:
       contents: read
       packages: write

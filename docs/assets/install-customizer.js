@@ -832,9 +832,15 @@
     const dropinText = hasDropin ? dropin.join("\n") + "\n" : "";
     const envText = envLines.length ? envLines.join("\n") + "\n" : "";
     const deployDest = (file) => file.dest || `etc/containers/systemd/${file.name}`;
+    // Variants whose units are rootless user Quadlets override where the
+    // generated drop-in lands (e.g. etc/containers/systemd/users/1000) and
+    // which unit it belongs to; everything else uses the rootful default.
+    const dropinDir = spec.dropinDir || "etc/containers/systemd";
+    const dropinUnit = spec.dropinUnit || spec.unit;
+    const dropinDest = `${dropinDir}/${dropinUnit}.container.d/20-custom.conf`;
     // Everything the script installs, in install order: drop-in, extras, env file.
     const fileList = ready ? [
-      ...(hasDropin ? [{ name: "20-custom.conf", dest: `etc/containers/systemd/${spec.unit}.container.d/20-custom.conf`, mode: "0644" }] : []),
+      ...(hasDropin ? [{ name: "20-custom.conf", dest: dropinDest, mode: "0644" }] : []),
       ...extraFiles.map((file) => ({ name: file.name, dest: deployDest(file), mode: file.mode || "0644", after: file.after, afterLive: file.afterLive })),
     ] : [];
     if (ready && envLines.length) fileList.push({ name: spec.envFile.localName, dest: spec.envFile.path.replace(/^\/+/, ""), mode: "0600", protect: spec.envFile.protect });

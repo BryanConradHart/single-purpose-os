@@ -1,0 +1,22 @@
+[Unit]
+Description=Gerbil
+Documentation=https://docs.pangolin.net/self-host/manual/podman-quadlets
+After=pangolin.service
+Requires=pangolin.service
+
+[Container]
+ContainerName=gerbil
+Image=docker.io/fosrl/gerbil:latest
+
+Pod=services.pod
+
+AddCapability=NET_ADMIN SYS_MODULE
+Exec='--reachableAt=http://localhost:3004' '--generateAndSaveKeyTo=/var/config/key' '--remoteConfig=http://localhost:3001/api/v1/'
+
+Volume=./config/:/var/config
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

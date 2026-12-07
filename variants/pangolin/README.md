@@ -1,0 +1,49 @@
+# Single-Purpose OS (Pangolin)
+
+This image turns a homelab server into a [Pangolin](https://pangolin.net) host: the Pangolin dashboard and API, Traefik as its reverse proxy with Let's Encrypt, and Gerbil for zero-trust tunneling — exactly the stack described in Pangolin's [Podman Quadlets (Rootless)](https://docs.pangolin.net/self-host/manual/podman-quadlets) guide. The four Quadlet units are upstream's; every image-specific adaptation lives in small drop-ins beside them.
+
+Everything runs **rootless** as the `core` user, and the stack **starts automatically at boot with no login ever required** (linger is baked into the image), so the machine works headless after any reboot.
+
+Image: `ghcr.io/bryanconradhart/single-purpose-os-pangolin`
+
+## Install
+
+Use the [installation customizer](https://bryanconradhart.github.io/single-purpose-os/install/pangolin.html): the paved path onto this image. It generates the install script and files that carry your host-specific configuration, and it supports both fresh bare-metal installs and `bootc switch` onto a machine already running any bootc image. **Pangolin will not start until its machine config exists** — the customizer generates it, so customization is required; see [Customization](#customization).
+
+## Customization
+
+Pangolin reads its settings from YAML files under `/etc/pangolin/config` (this location survives OS upgrades and image switches):
+
+- `config.yml` — dashboard URL, base domain, server secret, optional SMTP email.
+- `traefik/traefik_config.yml` — Traefik entry points, the Let's Encrypt resolver (your ACME contact email goes here), and the Badger plugin.
+- `traefik/dynamic_config.yml` — the routers that send dashboard, API, and WebSocket traffic to Pangolin.
+
+The [installation customizer](https://bryanconradhart.github.io/single-purpose-os/install/pangolin.html) writes all three from a few questions (domains, a generated server secret, your Let's Encrypt email), and also covers turning tunneling off, SMTP, and resource limits. Once `/etc/pangolin/config/config.yml` exists, the whole stack starts on boot: every shipped unit is gated on that file, so an unconfigured host simply stays idle instead of crash-looping.
+
+To customize beyond the customizer's scenarios, write drop-ins by hand following the [customization guide](../../README.md#customizing-services-with-quadlet-drop-ins) — merge rules, list resets, and env-file handling are covered there. The shipped units and their `10-image.conf` drop-ins live in `/usr/share/containers/systemd/users/1000/`; put your own drop-ins in `/etc/containers/systemd/users/1000/` (e.g. `services.pod.d/20-custom.conf` to republish the pod's ports). Never copy the whole shipped unit into `/etc` to edit it: the copy blocks all future updates to the service.
+
+If you would rather the customization live in the image itself, so every host is configured identically and nothing is reapplied per machine, build your own image on top of this one and bake it in; see [Customizing by extending an image](../../README.md#customizing-by-extending-an-image).
+
+To change the configuration later, regenerate the bundle and run its `apply.sh` again; it backs up any file it replaces (timestamped `.bak`) and keeps anything outside the bundle untouched. Keep those backups private because `config.yml` holds the server secret.
+
+### After the machine is up
+
+The stack runs as the `core` user, so inspect it with the user manager:
+
+```bash
+systemctl --user status services-pod
+podman ps -a                    # pangolin, traefik, gerbil
+podman logs -f pangolin
+```
+
+On first boot Pangolin prints a one-time **setup token** to its logs. Open `https://<your-dashboard-hostname>/auth/initial-setup`, paste the token, and register the first admin account. The first Let's Encrypt certificate request can take a minute; an initial certificate warning usually clears on its own.
+
+Ports you must allow: TCP `80` and `443`, plus UDP `51820` and `21820` when tunneling is on.
+
+### Without tunneling
+
+Turn the "Tunneling off" checkbox on in the customizer. It drops the `gerbil` block from `config.yml` and installs a drop-in that makes the Gerbil unit skip at boot; Traefik is then exposed directly.
+
+## Updates
+
+For updating the OS image, pinning a build, automatic OS updates, and rollback, see [Updates](../../README.md#updates). Container images update on their own: `pangolin` and `gerbil` track `latest` with `AutoUpdate=registry`, and a baked-in user-level `podman-auto-update.timer` restarts the services when a new image digest appears — no login required. To pin versions instead, override the `Image=` lines in a drop-in. See the [published image page](https://github.com/BryanConradHart/single-purpose-os/pkgs/container/single-purpose-os-pangolin) for available tags and the [Pangolin docs](https://docs.pangolin.net) for application configuration.
