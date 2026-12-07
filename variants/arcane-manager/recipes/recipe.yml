@@ -8,10 +8,10 @@ modules:
 
   - type: files
     files:
-      - source: arcane-manager-enroll.sh
-        destination: /usr/libexec/arcane-manager-enroll.sh
-      - source: 90-arcane-manager-setup-notice.sh
-        destination: /etc/profile.d/90-arcane-manager-setup-notice.sh
+      - source: arcane-manager-key.sh
+        destination: /usr/libexec/arcane-manager-key.sh
+      - source: arcane-manager-key.service
+        destination: /usr/lib/systemd/system/arcane-manager-key.service
       - source: arcane-manager.container
         destination: /usr/share/containers/systemd/arcane-manager.container
       - source: greenboot-check-arcane-manager.sh
@@ -19,7 +19,7 @@ modules:
 
   - type: script
     snippets:
-      - chmod 0755 /usr/libexec/arcane-manager-enroll.sh
+      - chmod 0755 /usr/libexec/arcane-manager-key.sh
       - chmod 0755 /usr/lib/greenboot/check/required.d/95-purpose-check.sh
 
   - type: systemd
@@ -27,3 +27,4 @@ modules:
       enabled:
         - podman.socket
         - podman-auto-update.timer
+        - arcane-manager-key.service

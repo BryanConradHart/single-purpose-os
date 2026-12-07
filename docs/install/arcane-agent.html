@@ -21,22 +21,22 @@
 
     <section id="result" class="card" aria-live="polite">
       <p class="hint live-note">Updates live as you edit the form above.</p><h2>Install bundle</h2>
-      <p class="hint" id="bundle-empty">Enable a scenario above to generate your files.</p>
-      <p id="bundle-intro" hidden>Download the .zip: it contains <code>install.sh</code> and every file below. Run it from a live environment right after <code>bootc install to-disk</code>, passing the installed root partition (find it with <code>lsblk</code>, never the whole disk):
+      <div id="mode-field" hidden></div>
+      <p id="bundle-intro" hidden></p>
       <div id="quick-block"></div>
       <p class="zip-line"><a id="download-zip" class="button" download>Download .zip bundle</a></p>
-      <p class="hint">See the <a href="https://github.com/BryanConradHart/single-purpose-os/blob/main/variants/arcane-agent/README.md#install-with-customization">variant README</a> for the full install flow.</p>
+      <div id="script-block" hidden></div>
+      <p class="hint">See the <a href="https://github.com/BryanConradHart/single-purpose-os/blob/main/variants/arcane-agent/README.md#customization">variant README</a> for the full install flow.</p>
 
       <div id="bundle-files" hidden>
         <hr class="section-rule">
 
         <h3>Generated files</h3>
-        <p class="hint">Prefer to do it by hand? Each file is below with its own Copy and Download buttons. <code>install.sh</code> does the same installs for you.</p>
+        <p class="hint">Prefer to do it by hand? Each file is below with its own Copy and Download buttons. The script above does the same installs for you.</p>
         <div id="sec-custom" hidden></div>
         <div id="sec-volume" hidden></div>
         <div id="sec-env" hidden></div>
         <div id="sec-other" hidden></div>
-        <div id="script-block" hidden></div>
       </div>
     </section>
   </main>
@@ -47,14 +47,15 @@
     window.CUSTOMIZER_SPEC = {
       title: "Arcane Agent installation customizer",
       unit: "arcane-agent",
+      image: "ghcr.io/bryanconradhart/single-purpose-os-arcane-agent",
       bundleName: "arcane-agent-custom.zip",
-      envFile: { path: "/etc/arcane/agent-user.env", localName: "agent-user.env" },
-      intro: "Build a <code>20-custom.conf</code> drop-in for the Arcane agent service by filling in the scenarios you need. Leave a scenario off and first-login enrollment will ask for it instead.",
+      envFile: { path: "/etc/arcane/agent.env", localName: "agent.env" },
+      intro: "Build the Arcane agent configuration. The agent cannot connect without its manager URL and enrollment token, so supplying both here is what lets the service start; leave them off and the service stays stopped until you add them.",
       scenarios: [
         {
           id: "manager-url",
           title: "Manager URL",
-          description: "The Arcane Manager the agent dials out to — the same URL administrators use to reach the manager. Enrollment otherwise asks for it.",
+          description: "The Arcane Manager the agent dials out to — the same URL administrators use to reach the manager.",
           fields: [
             { key: "url", label: "Arcane Manager API URL", type: "url", placeholder: "https://arcane.example.com", pattern: "https?://[^\\s]+", patternMessage: "Enter a URL starting with http:// or https://." },
           ],
@@ -67,10 +68,10 @@
           fields: [
             { key: "token", label: "Agent token (starts with arc_)", type: "secret", pattern: "arc_[A-Za-z0-9_-]+", patternMessage: "The token starts with arc_ and contains letters, numbers, underscores, or hyphens." },
           ],
-          build: () => ({
-            container: ["EnvironmentFile=/etc/arcane/agent-user.env"],
-            env: ["ARCANE_AGENT_TOKEN=${token}"],
-          }),
+          // The shipped unit already declares EnvironmentFile=/etc/arcane/agent.env,
+          // so only the file's contents are needed here; writing it also opens
+          // the service's ConditionPathExists gate.
+          build: () => ({ env: ["ARCANE_AGENT_TOKEN=${token}"] }),
         },
         {
           id: "transport",

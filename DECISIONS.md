@@ -14,13 +14,13 @@ Quadlet `Environment=` keys merge per variable across drop-ins, which makes them
 
 ### Decision
 
-Image units bake only non-secret stable defaults as `Environment=`. Setup scripts write machine-specific values (URLs, tokens, API keys, encryption keys) to a `0600` root-only `EnvironmentFile` referenced by the image unit.
+Image units bake only non-secret stable defaults as `Environment=`. The installation customizer writes machine-specific values (URLs, tokens, API keys, encryption keys) to a `0600` root-only `EnvironmentFile` referenced by the image unit; where a service cannot start without a secret that the user did not supply, a small first-boot unit generates one into the env file once (and never overwrites an existing file).
 
 ### Rationale
 
 - The Quadlet generator translates `Environment=NAME=VALUE` into `--env NAME=VALUE` arguments on the generated service's `ExecStart`. Those values are visible to any local user via `systemctl cat`, `systemctl show -p ExecStart`, `ps`, and `/proc/<pid>/cmdline`. `EnvironmentFile=` puts only the file path on the command line; values stay in the root-only file.
-- The env file's existence is the setup-complete signal: units gate on `ConditionPathExists=` and the login offer checks the same file. A file is a clean boolean; drop-ins are user customization territory where existence is ambiguous.
-- Ownership separation: setup rewrites the env file wholesale, so it is safe to regenerate; user overrides use the systemd layering mechanism instead. A non-secret override is a single `Environment=` line in a `20-` drop-in, since podman applies `--env` after `--env-file` and inline values therefore win per variable. Only secret overrides need the heavier form — a user-owned env file referenced by the drop-in, where later-`EnvironmentFile` precedence makes it win. The env-file indirection exists solely to keep values out of `ExecStart`, so it is not applied to values with no confidentiality requirement.
+- The env file stays the natural home for machine-specific values even without interactive setup: it is a clean boolean for gating (units that genuinely cannot run without a credential gate on `ConditionPathExists=`), it keeps values out of `ExecStart`, and the customizer writes its contents the same way for a fresh install and for a running system.
+- Ownership separation: the env file holds only generated or customizer-written values, so it is safe to regenerate; user overrides use the systemd layering mechanism instead. A non-secret override is a single `Environment=` line in a `20-` drop-in, since podman applies `--env` after `--env-file` and inline values therefore win per variable. Only secret overrides need the heavier form — a user-owned env file referenced by the drop-in, where later-`EnvironmentFile` precedence makes it win. The env-file indirection exists solely to keep values out of `ExecStart`, so it is not applied to values with no confidentiality requirement.
 - The same reasoning covers SMB share credentials in a generated `.volume` file: Quadlet turns `[Volume] Options=` into `--opt o=...` on the volume service's `ExecStart`, so an inline `password=` would be readable with `systemctl cat`, `ps`, and `podman volume inspect`. The customizer writes a `0600` root-only `credentials=` file instead, which also sidesteps `mount.cifs`'s inability to parse a password containing a comma on the command line.
 
 ## 0002. Live-media `bootc install`, not disk-image provisioning
@@ -52,7 +52,7 @@ Images provision a `core` user (wheel/sudo) with the temporary password `core` a
 ### Rationale
 
 - A console password is the simplest usable first login for interactive bare-metal installs; forced rotation means the well-known default is never a standing credential.
-- Copying the installer key to `core` keeps headless installs working for the account that owns the home directory and setup flow, without inventing a new key-provisioning mechanism.
+- Copying the installer key to `core` keeps headless installs working for the account that owns the home directory, without inventing a new key-provisioning mechanism.
 
 ## 0004. greenboot-rs health checks with automatic rollback; registry reachability is warn-only
 
@@ -95,22 +95,24 @@ The upstream units ship in the image but the timer is not enabled; the default e
 - The greenboot condition makes automatic updates and rollback protection inseparable: if the host later switches to an image without greenboot, the timer keeps ticking but applying updates stops until protection exists again, so unattended update-and-reboot never happens unprotected.
 - A fixed quiet window replaces undetectable "idle" heuristics; `Persistent=true` catches machines that were off when the window passed.
 
-## 0006. Customizer `install.sh` takes the root partition and edits the one fresh deployment directly
+## 0006. Customizer `install.sh` takes the target disk, installs the image, and edits the one fresh deployment directly
 
 ### Context
 
-The installation customizer's generated `install.sh` runs from a live environment right after `bootc install to-disk`, which wiped the disk: the sysroot it mounts contains exactly one deployment. Two choices are easy to get wrong: what device the script is given, and how the deployment is located inside the mounted sysroot.
+The installation customizer's generated `install.sh` is the whole fresh-install flow: run from a live environment, it runs `bootc install to-disk --wipe` on the disk it is given, then mounts the result and places the generated files in the deployment it just created. The sysroot it mounts contains exactly one deployment. Two choices are easy to get wrong: what device the script is given, and how the deployment is located inside the mounted sysroot.
 
 ### Decision
 
-The script takes the installed system's root partition (e.g. `/dev/sda3`, found with `lsblk`), never the whole disk, because it mounts the argument directly. It resolves the deployment directory up front — `DEPLOYS=(/mnt/newroot/sysroot/ostree/deploy/*/deploy/*.[0-9])` under `nullglob` — and requires exactly one match, failing with "wrong device, or not a fresh install?" otherwise; an `EXIT` trap unmounts on every exit path. Files go into that single deployment only.
+The script takes the whole target disk (e.g. `/dev/nvme0n1`, found with `lsblk`) because it installs onto it, and warns loudly in its header that the disk is erased. After the install it mounts each partition of that disk in turn and keeps the one whose sysroot yields a deployment directory — the root partition's name is not knowable in advance, and the deployment marks its own partition. The deployment directory is resolved with a root-privileged `ls` of `.../deploy/*.[0-9]` (the mount is root-only); an `EXIT` trap unmounts on every exit path, and if no partition yields a deployment the script fails with "wrong device?". Files go into that single deployment only. When the bundle carries no files (no scenario enabled) the script omits the mount-and-place section entirely and is a plain `bootc install to-disk`, so the same generator produces a working defaults-only installer.
 
 ### Rationale
 
-- A whole-disk argument cannot be mounted; accepting "disk or partition" would let the script fail (or mount the wrong filesystem) after the user already committed to the flow, so the contract is one unambiguous device type.
-- Bash only expands a glob when the *complete word* matches existing paths: the earlier mid-path globs (`.../deploy/*.0/etc/...`) stayed literal, `install -D` happily created directory trees named `*`, and the script exited 0 having changed nothing. Resolving the array first is the only form that fails loudly (count check) instead of silently.
-- `*.0` alone was wrong for the same reason: the bootversion alternates per deployment (`.0`/`.1`), so the glob must accept both.
-- An earlier version looped over *every* deployment so drop-ins would also land in rollback targets. That was dropped: the flow is a fresh wipe-and-install, and writing into additional deployments risks corrupting state the script has no business touching. More than one match is now treated as a user error (wrong device) rather than something to silently accommodate.
+- Making the bundle the complete installer keeps the customizer the single paved path: one command from live media instead of a README step plus a script step, with no chance of running the file-placement script before or after the wrong install.
+- The partition is discovered rather than asked for because the script already knows the disk and the deployment marks its own partition; asking the user for a second device after they passed one invites passing the wrong one.
+- The deployment path is resolved to a real complete path (`DEPLOY=$(sudo sh -c 'ls -d .../*.[0-9]')`) before any file write, never left as a glob inside an `install -D` destination: bash only expands a glob when the *complete word* matches existing paths, so the earlier mid-path globs (`.../deploy/*.0/etc/...`) stayed literal, `install -D` happily created directory trees named `*`, and the script exited 0 having changed nothing.
+- `*.[0-9]` and not `*.0`: the bootversion alternates per deployment (`.0`/`.1`), so the pattern must accept both.
+- Files go into the deployment the fresh install created on the named disk only. An earlier version looped over *every* deployment so drop-ins would also land in rollback targets; that was dropped — writing into additional deployments risks corrupting state the script has no business touching.
+- The generated script takes the first deployment the `ls` yields rather than asserting exactly one, because `--wipe` guarantees a single fresh deployment on the disk it just wrote. The README's manual drop-in flow keeps the stricter "exactly one" check because a reader runs it by hand on a disk that may already hold rollback deployments — there the count guard catches a wrong device; here the wipe already reduced the ambiguity to one.
 - `bootc install mount` (bootc ≥ 1.17) can mount an offline deployment read-write in `/etc` and `/var`, but it refuses multi-deployment sysroots, keeps `/root` read-only, and is too new to exist on the live media users boot — so the manual mount stays.
 
 ## 0007. Post-install steps never `chroot` into the deployment (composefs)

@@ -209,12 +209,24 @@ window.customizerSshKeys = function (config) {
         for (const b of bytes) bin += String.fromCharCode(b);
         return btoa(bin);
       };
-      const content = `f~ /root/.ssh/authorized_keys 600 root root - ${b64(lines.join("\n") + "\n")}`;
+      const payload = b64(lines.join("\n") + "\n");
+      const content = `f~ /root/.ssh/authorized_keys 600 root root - ${payload}`;
       return {
         files: [{
           name: "root-ssh.tmpfiles.conf",
           dest: "etc/tmpfiles.d/root-ssh.conf",
           mode: "0644",
+          // On a running system `f~` is create-if-absent, so tmpfiles alone
+          // would add nothing where authorized_keys already exists. Append
+          // the keys directly (skipping ones already present) and relabel;
+          // the drop-in still ships so the keys survive a future reinstall.
+          afterLive: [
+            "sudo install -d -m 0700 /root/.ssh",
+            `tmp_keys="$(mktemp)"; printf %s ${payload} | base64 -d > "$tmp_keys"`,
+            'sudo sh -c \'umask 077; touch /root/.ssh/authorized_keys; while IFS= read -r k; do [ -n "$k" ] || continue; grep -qxF "$k" /root/.ssh/authorized_keys || printf "%s\\n" "$k" >> /root/.ssh/authorized_keys; done\' < "$tmp_keys"',
+            'rm -f "$tmp_keys"',
+            "sudo restorecon -RF /root/.ssh 2>/dev/null || true",
+          ],
           content: [
             "# Authorize SSH keys at first boot: systemd-tmpfiles decodes the",
             "# base64 payload into /root/.ssh/authorized_keys (mode 600), with",

@@ -55,6 +55,11 @@ window.customizerAutoUpdate = function (config) {
             dest: "etc/systemd/system/bootc-fetch-apply-updates.service.d/20-auto-update.conf",
             mode: "0644",
             after: 'sudo mkdir -p "$DEPLOY/etc/systemd/system/timers.target.wants" && sudo ln -sfn /usr/lib/systemd/system/bootc-fetch-apply-updates.timer "$DEPLOY/etc/systemd/system/timers.target.wants/bootc-fetch-apply-updates.timer"',
+            // On a running host, plain `systemctl enable` is available and
+            // correct; the offline symlink trick only exists because the
+            // fresh-install script cannot run systemctl against a mounted
+            // deployment.
+            afterLive: "sudo systemctl enable bootc-fetch-apply-updates.timer",
             content: [
               "# Only apply updates unattended while greenboot rollback protection",
               "# is part of the image; if the host switches to an image without",

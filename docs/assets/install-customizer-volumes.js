@@ -143,7 +143,7 @@ window.customizerVolumeMounts = function (config) {
     dests: (v) => {
       const purpose = purposes.find((p) => p.value === v.purpose);
       return purpose
-        ? [{ dest: purpose.dest, key: "purpose" }]
+        ? [{ dest: purpose.dest, key: "purpose", replaceable: !!purpose.replaceable }]
         : [{ dest: v.path, key: "path" }];
     },
   };

@@ -182,8 +182,7 @@ pre.file-body {
   padding: 0.15rem 0.7rem;
 }
 
-.toggle-control { display: flex; align-items: center; gap: 0.6rem; margin-top: 1rem; font-weight: 600; cursor: pointer; }
-.toggle-control input {
+.toggle-control { display: flex; align-items: center; gap: 0.6rem; margin-top: 1rem; font-weight: 600; cursor: pointer; }.toggle-control input {
   appearance: none;
   position: relative;
   flex: none;
@@ -287,3 +286,19 @@ footer.page-foot { margin-top: 2.5rem; color: var(--muted); font-size: 0.88rem; 
 .ssh-paste-row { display: flex; gap: 0.6rem; align-items: flex-start; margin-top: 0.7rem; }
 .ssh-paste { flex: 1; min-height: 4.2rem; font-family: var(--mono, monospace); font-size: 0.85rem; }
 .ssh-paste-row button { width: auto; flex: none; margin-top: 0; }
+
+/* Fresh vs existing install selector: two selectable cards. */
+.mode-tabs { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0 0.25rem; }
+.mode-tabs .mode-tab {
+  display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer;
+  padding: 0.45rem 0.95rem; font-weight: 600; font-size: 0.92rem;
+  border: 1px solid var(--border); border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 40%, var(--card));
+}
+.mode-tabs .mode-tab:has(input:checked) {
+  border-color: var(--accent); color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--card));
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.mode-tabs input[type="radio"] { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.mode-caption { color: var(--muted); font-size: 0.88rem; flex-basis: 100%; margin: 0.15rem 0 0; }
