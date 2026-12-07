@@ -127,6 +127,7 @@
   // Either script is complete with zero files: it installs or switches onto the
   // image's built-in defaults, so the output section is always usable.
   let mode = "fresh";
+  let hasRendered = false;
   const modeField = document.querySelector("#mode-field");
 
   const fieldInput = (scenario, field, groupInputs) => {
@@ -244,6 +245,14 @@
     const card = el("section", { class: "card scenario" });
     const toggleId = `${scenario.id}-enabled`;
     const toggle = el("input", { id: toggleId, type: "checkbox", role: "switch" });
+    // A required scenario is always part of the output: its switch is shown
+    // checked and locked so the reader sees it is on, and its fields stay open.
+    if (scenario.required) {
+      toggle.checked = true;
+      toggle.disabled = true;
+    } else if (scenario.defaultOn) {
+      toggle.checked = true;
+    }
     toggle.addEventListener("change", () => {
       groupsWrap.hidden = !toggle.checked;
       refresh();
@@ -253,7 +262,10 @@
     toggleLabel.appendChild(el("span", { text: scenario.title }));
     card.appendChild(toggleLabel);
     if (scenario.description) card.appendChild(el("p", { class: "hint", html: scenario.description }));
-    const groupsWrap = el("div", { hidden: true });
+    // `hidden: false` must not set the attribute at all (setAttribute("hidden",
+    // "false") still hides the element), so only hide when needed.
+    const groupsWrap = el("div");
+    if (!scenario.required) groupsWrap.hidden = true;
     const groupList = el("div");
     const state = { toggle, scenario, groups: [], repeat: !!scenario.repeat };
 
@@ -385,22 +397,84 @@
     if (control.input) control.input.classList.add("invalid");
   };
 
-  const assemble = () => {
+  // A scenario's build() may return `fragments: [{ dest, marker, content }]`.
+  // The marker names a comment line of the form `# @@name@@` (optionally
+  // `# @@name|default\ntext@@`, where \n splits the default into lines) inside
+  // a file that some scenario produces for the same dest. At the end of
+  // assembly every marker line is replaced by the fragment's lines, or by the
+  // default lines, or removed. Because an unresolved marker is a comment, the
+  // file stays valid either way, so independent toggles can each contribute one
+  // block of a shared file.
+  const MARKER_RE = /^# @@([A-Za-z0-9_]+)(?:\|([^@]*))?@@$/;
+  const resolveFiles = (fileOrder, fileMap, fragmentMap, problems) => {
+    const files = [];
+    for (const dest of fileOrder) {
+      const entry = fileMap.get(dest);
+      const frags = fragmentMap.get(dest);
+      const provided = new Set();
+      const out = [];
+      for (const line of entry.lines) {
+        const m = line.trim().match(MARKER_RE);
+        if (!m) { out.push(line); continue; }
+        const [, name, def] = m;
+        if (frags && frags.has(name)) { provided.add(name); out.push(...frags.get(name)); }
+        else if (def) out.push(...def.split("\\n"));
+      }
+      if (frags) {
+        for (const name of frags.keys()) {
+          if (!provided.has(name)) problems.push(`The customization expected a "${name}" section in ${dest} and could not place it.`);
+        }
+      }
+      files.push({ ...entry.meta, dest, content: out.join("\n") + "\n" });
+    }
+    // A fragment whose host file was never produced (e.g. its required file
+    // scenario is off) has nowhere to go; report it rather than dropping it.
+    for (const dest of fragmentMap.keys()) {
+      if (!fileMap.has(dest)) problems.push(`A customization block targeted ${dest}, but no scenario produced that file.`);
+    }
+    return files;
+  };
+
+  const assemble = (quiet) => {
     const containerLines = [];
     const serviceLines = [];
     const envLines = [];
-    const extraFiles = [];
     const problems = [];
     const destEntries = [];
+    const fileOrder = [];
+    const fileMap = new Map();
+    const fragmentMap = new Map();
+    const addFile = (file) => {
+      const dest = file.dest || `etc/containers/systemd/${file.name}`;
+      if (!fileMap.has(dest)) {
+        fileOrder.push(dest);
+        fileMap.set(dest, { meta: { name: file.name, mode: file.mode, after: file.after, afterLive: file.afterLive }, lines: [] });
+      }
+      fileMap.get(dest).lines.push(...(file.raw ? file.content : file.content));
+    };
+    const addFragment = (frag) => {
+      if (!fragmentMap.has(frag.dest)) fragmentMap.set(frag.dest, new Map());
+      fragmentMap.get(frag.dest).set(frag.marker, frag.content);
+    };
+    // Passed to every build() as the second argument: lets one scenario read
+    // whether another toggle is on and what its fields hold, so tightly
+    // coupled output can live in separate cards without duplicating fields.
+    const ctx = {
+      enabled: (id) => { const s = scenarioState.get(id); return !!s && s.toggle.checked; },
+      values: (id) => { const s = scenarioState.get(id); return s && s.groups.length ? groupValues(s.groups[0]) : {}; },
+    };
     for (const state of scenarioState.values()) {
-      if (!state.toggle.checked) continue;
+      // `alwaysBuild` scenarios contribute even while switched off (their
+      // build() reads state.<id>.toggle.checked) so an "off" state can emit
+      // its own counter-file, e.g. a drop-in disabling a container.
+      if (!state.toggle.checked && !state.scenario.alwaysBuild) continue;
       const groupResults = [];
       let scenarioProblems = [];
       for (const group of state.groups) {
         const { problems: fieldProblems, values } = validateGroup(group);
         for (const { message, key } of fieldProblems) {
           const control = group.inputs[key];
-          if (control && control.errorEl) showFieldError(group, key, message);
+          if (control && control.errorEl) { if (!quiet) showFieldError(group, key, message); }
           else scenarioProblems.push(message);
         }
         groupResults.push({ values, ok: fieldProblems.length === 0, group });
@@ -429,19 +503,26 @@
         }
       }
       if (scenarioProblems.length) {
-        state.scenarioError.textContent = scenarioProblems.join(" ");
-        state.scenarioError.hidden = false;
+        if (!quiet) {
+          state.scenarioError.textContent = scenarioProblems.join(" ");
+          state.scenarioError.hidden = false;
+        }
         problems.push(...scenarioProblems);
         continue;
       }
       const run = (result) => {
         const values = result.values;
         const sub = (line) => line.replace(/\$\{(\w+)\}/g, (_, key) => values[key] !== undefined ? values[key] : `\${${key}}`);
-        const built = state.scenario.build(values);
+        const built = state.scenario.build(values, state, ctx);
         containerLines.push(...(built.container || []).map(sub));
         serviceLines.push(...(built.service || []).map(sub));
         envLines.push(...(built.env || []).map(sub));
-        extraFiles.push(...(built.files || []).map((file) => ({ ...file, content: (file.raw ? file.content : file.content.map(sub)).join("\n") + "\n" })));
+        for (const file of built.files || []) {
+          addFile({ ...file, content: file.raw ? file.content : file.content.map(sub) });
+        }
+        for (const frag of built.fragments || []) {
+          addFragment({ ...frag, content: frag.raw ? frag.content : frag.content.map(sub) });
+        }
         if (state.scenario.dests) {
           for (const d of state.scenario.dests(values) || []) {
             if (d && d.dest) destEntries.push({ dest: d.dest, key: d.key, group: result.group, replaceable: d.replaceable });
@@ -487,6 +568,10 @@
       const replaced = new Set(destEntries.filter((e) => e.replaceable && bakedDests.includes(e.dest)).map((e) => e.dest));
       if (replaced.size) containerLines.unshift(...restatedVolumeLines(spec.bakedVolumes, [...replaced]));
     }
+    // Fragment resolution only matters once every scenario validated; while
+    // fields are broken the output is not rendered anyway, and reporting an
+    // orphaned fragment on top of the real field errors would be noise.
+    const extraFiles = problems.length === 0 ? resolveFiles(fileOrder, fileMap, fragmentMap, problems) : [];
     return { containerLines, serviceLines, envLines, extraFiles, problems };
   };
 
@@ -807,8 +892,13 @@
     blockUrls = [];
     updateVisibility();
     clearFieldErrors();
-    const { containerLines, serviceLines, envLines, extraFiles, problems } = assemble();
-    errors.hidden = problems.length === 0;
+    // On the very first render nothing is filled in yet; a required scenario
+    // would immediately scream at an empty form. Errors appear as soon as the
+    // reader interacts.
+    const firstRender = !hasRendered;
+    hasRendered = true;
+    const { containerLines, serviceLines, envLines, extraFiles, problems } = assemble(firstRender);
+    errors.hidden = problems.length === 0 || firstRender;
     errors.textContent = problems.length
       ? "Fix the highlighted fields above to generate your files."
       : "";

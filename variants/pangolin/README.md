@@ -14,7 +14,7 @@ Use the [installation customizer](https://bryanconradhart.github.io/single-purpo
 
 Pangolin suits a small KVM VPS (Racknerd and similar) as well as a home server. A fresh VPS is not yet a bootc machine, so read [Installing on a VPS](../../README.md#installing-on-a-vps) in the main README before you start: it covers how to get the image onto a VPS and what to have ready first.
 
-One Pangolin-specific note: tunneling exists to avoid opening ports on a machine that isn't publicly reachable. A VPS already has a public IP, so turning tunneling off (the customizer's checkbox) is a reasonable choice there; leaving it on is fine too and keeps Pangolin behind the zero-trust overlay.
+One Pangolin-specific note: tunneling exists to avoid opening ports on a machine that isn't publicly reachable. A VPS already has a public IP, so turning tunneling off (the customizer's "Tunneling (Gerbil)" toggle) is a reasonable choice there; leaving it on is fine too and keeps Pangolin behind the zero-trust overlay.
 
 ## Customization
 
@@ -24,7 +24,7 @@ Pangolin reads its settings from YAML files under `/etc/pangolin/config`, which 
 - `traefik/traefik_config.yml` — web entry points and the Let's Encrypt settings (your contact email goes here).
 - `traefik/dynamic_config.yml` — how web traffic reaches Pangolin.
 
-The [installation customizer](https://bryanconradhart.github.io/single-purpose-os/install/pangolin.html) writes all three from a few questions (domains, a generated server secret, your Let's Encrypt email), and also covers turning tunneling off, SMTP, and resource limits. Until that config is in place the machine stays idle instead of starting Pangolin, so an unconfigured host is safe to leave plugged in.
+The [installation customizer](https://bryanconradhart.github.io/single-purpose-os/install/pangolin.html) writes all three from a few questions (domains and a generated server secret, plus optional toggles for your Let's Encrypt email, SMTP, and resource limits). Until that config is in place the machine stays idle instead of starting Pangolin, so an unconfigured host is safe to leave plugged in.
 
 To customize beyond the customizer's scenarios, write drop-ins by hand following the [customization guide](../../README.md#customizing-services-with-quadlet-drop-ins). Put your own drop-ins in `/etc/containers/systemd/users/1000/` (e.g. `services.pod.d/20-custom.conf` to republish the pod's ports). Never copy the whole shipped unit into `/etc` to edit it: the copy blocks all future updates to the service.
 
@@ -48,7 +48,7 @@ On first boot Pangolin prints a one-time **setup token** to its logs. Open `http
 
 ### Without tunneling
 
-Turn the "Tunneling off" checkbox on in the customizer. Gerbil then never starts and Traefik is exposed directly.
+Turn the "Tunneling (Gerbil)" toggle off in the customizer. Gerbil then never starts and Traefik is exposed directly.
 
 ## Updates
 

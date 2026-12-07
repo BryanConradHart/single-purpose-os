@@ -60,41 +60,21 @@
       // The shipped units are rootless user Quadlets for uid 1000, so the
       // generated drop-in must land in the user-unit tree, not the rootful one.
       dropinDir: "etc/containers/systemd/users/1000",
-      intro: "Build Pangolin's machine configuration: the dashboard and base domains, the server secret, and Let's Encrypt contact email produce <code>config.yml</code> and the two Traefik files. <strong>The stack stays stopped until this configuration exists</strong>, so you must supply it (here or by hand) before Pangolin runs. After the machine is up, read the one-time setup token from the Pangolin logs and finish the first-admin setup in the browser.",
+      intro: "Build Pangolin's machine configuration. The three required values produce <code>config.yml</code> and the two Traefik files the stack needs to start; the toggles below add optional pieces to them. <strong>The stack stays stopped until this configuration exists</strong>, so supply it (here or by hand) before Pangolin runs. After the machine is up, read the one-time setup token from the Pangolin logs and finish the first-admin setup in the browser.",
       scenarios: [
         {
           id: "core-config",
           title: "Pangolin configuration",
-          description: "Domains, server secret, and Let's Encrypt email. This generates <code>/etc/pangolin/config/config.yml</code>, <code>traefik/traefik_config.yml</code>, and <code>traefik/dynamic_config.yml</code> — the files the stack needs to start. Fill this in unless you have your own copies of those files.",
+          required: true,
+          description: "Required. Generates <code>/etc/pangolin/config/config.yml</code>, <code>traefik/traefik_config.yml</code>, and <code>traefik/dynamic_config.yml</code> — the files the stack needs to start. Turn off the optional toggles below instead of leaving these blank, or write the files by hand.",
           fields: [
             { key: "dashboard", label: "Dashboard hostname", placeholder: "pangolin.example.com", pattern: "[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+", patternMessage: "Enter a hostname like pangolin.example.com." },
             { key: "base_domain", label: "Base domain", placeholder: "example.com", pattern: "[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+", patternMessage: "Enter a domain like example.com." },
             { key: "secret", label: "Server secret", type: "secret", pattern: "[A-Za-z0-9_\\-+/=]{32,}", patternMessage: "Use at least 32 characters of random text.", generate: () => randomHex(32), generateLabel: "Generate a secret" },
-            { key: "acme_email", label: "Let's Encrypt email", type: "email", pattern: "[^@\\s]+@[^@\\s]+\\.[A-Za-z]{2,}", patternMessage: "Enter a valid email address." },
-            { key: "no_tunnel", label: "Tunneling off (no Gerbil)", type: "check", required: false, hint: "Skip the Gerbil tunnel container and the `gerbil` block: expose Traefik directly. Use when every resource lives on this host's network." },
-            { key: "smtp_host", label: "SMTP host (optional)", required: false, placeholder: "smtp.example.com", hint: "Fill the SMTP fields only if Pangolin should send email (invites and verification)." },
-            { key: "smtp_port", label: "SMTP port (optional)", type: "number", required: false, placeholder: "587" },
-            { key: "smtp_user", label: "SMTP user (optional)", required: false },
-            { key: "smtp_pass", label: "SMTP password (optional)", type: "secret", required: false },
-            { key: "no_reply", label: "From address (optional)", required: false, placeholder: "noreply@example.com", pattern: "[^@\\s]+@[^@\\s]+\\.[A-Za-z]{2,}", patternMessage: "Enter a valid email address." },
           ],
-          validate: (v) => {
-            const keys = ["smtp_host", "smtp_port", "smtp_user", "smtp_pass", "no_reply"];
-            const filled = keys.filter((k) => v[k]);
-            if (filled.length === 0 || filled.length === keys.length) return [];
-            return keys.filter((k) => !v[k]).map((key) => ({ key, message: "Fill in all SMTP fields, or leave them all blank." }));
-          },
           build: (v) => {
-            const config = [];
-            if (!v.no_tunnel) {
-              config.push(
-                "gerbil:",
-                "    start_port: 51820",
-                `    base_endpoint: "${v.dashboard}"`,
-                "",
-              );
-            }
-            config.push(
+            const config = [
+              "# @@gerbil@@",
               "app:",
               `    dashboard_url: "https://${v.dashboard}"`,
               '    log_level: "info"',
@@ -112,26 +92,14 @@
               '        methods: ["GET", "POST", "PUT", "DELETE", "PATCH"]',
               '        allowed_headers: ["X-CSRF-Token", "Content-Type"]',
               "        credentials: false",
-            );
-            if (v.smtp_host) {
-              config.push(
-                "",
-                "email:",
-                `    smtp_host: "${v.smtp_host}"`,
-                `    smtp_port: ${v.smtp_port}`,
-                `    smtp_user: "${v.smtp_user}"`,
-                `    smtp_pass: "${v.smtp_pass}"`,
-                `    no_reply: "${v.no_reply}"`,
-              );
-            }
-            config.push(
               "",
+              "# @@email@@",
               "flags:",
-              `    require_email_verification: ${v.smtp_host ? "true" : "false"}`,
+              "# @@require_email@@",
               "    disable_signup_without_invite: true",
               "    disable_user_create_org: false",
               "    allow_raw_resources: true",
-            );
+            ];
 
             const traefik = [
               "api:",
@@ -166,7 +134,7 @@
               "        entryPoint: web",
               '      storage: "/letsencrypt/acme.json"',
               '      caServer: "https://acme-v02.api.letsencrypt.org/directory"',
-              `      email: "${v.acme_email}"`,
+              "      # @@acme_email@@",
               "",
               "entryPoints:",
               "  web:",
@@ -295,19 +263,95 @@
                 afterLive: chownLive,
               },
             ];
-            if (v.no_tunnel) {
+            return { files };
+          },
+        },
+        {
+          id: "tunnel",
+          title: "Tunneling (Gerbil)",
+          defaultOn: true,
+          alwaysBuild: true,
+          description: "Runs the Gerbil WireGuard tunnel container so sites on other networks can point at this server, and adds the <code>gerbil</code> block to <code>config.yml</code>. Turn this off only when every resource lives on this host's own network: Pangolin then exposes Traefik directly and the Gerbil container is disabled.",
+          build: (v, state, ctx) => {
+            if (!state.toggle.checked) {
               // Stop Gerbil without touching the shipped unit: an unsatisfiable
               // condition in a user drop-in leaves the service "conditioned" and
               // the pod still comes up with pangolin and traefik only.
-              files.push({
-                name: "gerbil-20-no-tunnel.conf",
-                dest: "etc/containers/systemd/users/1000/gerbil.container.d/20-no-tunnel.conf",
-                mode: "0644",
-                content: ["[Unit]", "# Added by the Pangolin installation customizer: tunneling is off.", "# This path can never exist, so the condition always fails and systemd", "# skips the unit (the pod still starts pangolin and traefik).", "ConditionPathExists=/this/host/uses/no/tunnel"],
-              });
+              return {
+                files: [{
+                  name: "gerbil-20-no-tunnel.conf",
+                  dest: "etc/containers/systemd/users/1000/gerbil.container.d/20-no-tunnel.conf",
+                  mode: "0644",
+                  content: ["[Unit]", "# Added by the Pangolin installation customizer: tunneling is off.", "# This path can never exist, so the condition always fails and systemd", "# skips the unit (the pod still starts pangolin and traefik).", "ConditionPathExists=/this/host/uses/no/tunnel"],
+                }],
+              };
             }
-            return { files };
+            const core = ctx.values("core-config");
+            return {
+              fragments: [{
+                dest: "etc/pangolin/config/config.yml",
+                marker: "gerbil",
+                raw: true,
+                content: [
+                  "gerbil:",
+                  "    start_port: 51820",
+                  `    base_endpoint: "${core.dashboard || "pangolin.example.com"}"`,
+                  "",
+                ],
+              }],
+            };
           },
+        },
+        {
+          id: "email",
+          title: "Email notifications (SMTP)",
+          description: "Lets Pangolin send email (invites and verification) and sets <code>require_email_verification</code> accordingly. Leave off if Pangolin should not send email.",
+          fields: [
+            { key: "smtp_host", label: "SMTP host", placeholder: "smtp.example.com" },
+            { key: "smtp_port", label: "SMTP port", type: "number", placeholder: "587" },
+            { key: "smtp_user", label: "SMTP user" },
+            { key: "smtp_pass", label: "SMTP password", type: "secret" },
+            { key: "no_reply", label: "From address", placeholder: "noreply@example.com", pattern: "[^@\\s]+@[^@\\s]+\\.[A-Za-z]{2,}", patternMessage: "Enter a valid email address." },
+          ],
+          build: (v) => ({
+            fragments: [
+              {
+                dest: "etc/pangolin/config/config.yml",
+                marker: "email",
+                raw: true,
+                content: [
+                  "email:",
+                  `    smtp_host: "${v.smtp_host}"`,
+                  `    smtp_port: ${v.smtp_port}`,
+                  `    smtp_user: "${v.smtp_user}"`,
+                  `    smtp_pass: "${v.smtp_pass}"`,
+                  `    no_reply: "${v.no_reply}"`,
+                ],
+              },
+              {
+                dest: "etc/pangolin/config/config.yml",
+                marker: "require_email",
+                raw: true,
+                content: ["    require_email_verification: true"],
+              },
+            ],
+          }),
+        },
+        {
+          id: "acme",
+          title: "Let's Encrypt contact email",
+          description: "Optional. Gives Let's Encrypt an address to reach you about certificate problems. Leave off to request certificates without an email.",
+          fields: [
+            { key: "acme_email", label: "Contact email", type: "email", pattern: "[^@\\s]+@[^@\\s]+\\.[A-Za-z]{2,}", patternMessage: "Enter a valid email address." },
+          ],
+          build: (v) => ({
+            fragments: [{
+              dest: "etc/pangolin/config/traefik/traefik_config.yml",
+              marker: "acme_email",
+              raw: true,
+              content: [`      email: "${v.acme_email}"`],
+            }],
+          }),
         },
         {
           id: "limits",
