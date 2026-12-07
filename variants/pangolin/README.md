@@ -14,9 +14,9 @@ Use the [installation customizer](https://bryanconradhart.github.io/single-purpo
 
 Pangolin is a good fit for a small KVM VPS (Racknerd and similar), but a VPS is not a bootc machine yet, and `bootc switch` cannot convert one — it only re-points a system that already runs a bootc image. See [Installing on a VPS](../../README.md#installing-on-a-vps) in the main README for the options and the risks of each; the short version is to have the provider mount a live ISO and do a fresh install, and to keep the VNC console open through the first boot.
 
-Two things to check on a VPS specifically:
+Two things to note on a VPS specifically:
 
-- **Ports.** There is usually no provider firewall at this tier, so the guest's own firewall is the only gate: open TCP `80`/`443`, plus UDP `51820` and `21820` if tunneling is on. Do it before you enable the firewall, or you will lose your SSH session.
+- **Ports.** At this tier there is usually no provider firewall, and the image already ships the rules for Pangolin's ports, so there is nothing to configure — see [After the machine is up](#after-the-machine-is-up). Open the ports in your provider's panel only if it turns out to filter them.
 - **Tunneling on a VPS.** Gerbil is what makes public ports unnecessary, but a VPS already has a public IP, so turning tunneling off (the customizer's checkbox) and exposing Traefik directly is a reasonable choice there; leaving it on is fine too and hides Pangolin behind the zero-trust overlay.
 
 ## Customization
@@ -47,7 +47,7 @@ podman logs -f pangolin
 
 On first boot Pangolin prints a one-time **setup token** to its logs. Open `https://<your-dashboard-hostname>/auth/initial-setup`, paste the token, and register the first admin account. The first Let's Encrypt certificate request can take a minute; an initial certificate warning usually clears on its own.
 
-Ports you must allow: TCP `80` and `443`, plus UDP `51820` and `21820` when tunneling is on.
+**You do not need to open any ports yourself.** The image ships firewall rules for the ports Pangolin needs (TCP `80`/`443`, plus UDP `51820` and `21820` for tunneling), so they are reachable whether the host firewall is off (the default) or you enable it later. The only exceptions are a provider that filters ports for you — check your provider's panel if a port is unreachable — or a custom firewalld zone you set up by hand, in which case add the `pangolin` service to it.
 
 ### Without tunneling
 

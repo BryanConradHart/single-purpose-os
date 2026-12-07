@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<service>
+  <short>Pangolin</short>
+  <description>The ports Pangolin publishes: the Traefik web entry points, and the Gerbil tunnel ports for site and client tunnels.</description>
+  <port protocol="tcp" port="80"/>
+  <port protocol="tcp" port="443"/>
+  <port protocol="udp" port="51820"/>
+  <port protocol="udp" port="21820"/>
+</service>

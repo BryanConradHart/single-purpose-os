@@ -33,6 +33,21 @@ modules:
         destination: /usr/lib/tmpfiles.d/pangolin.conf
       - source: 60-pangolin-ports.sysctl.conf
         destination: /usr/lib/sysctl.d/60-pangolin-ports.conf
+      # Ports Pangolin needs are opened for you, so nothing is manual. The
+      # base image installs firewalld but leaves it disabled, so inbound is
+      # already unrestricted; these make it stay unrestricted if the host
+      # ever enables it. Only a service definition is shipped, never a zone
+      # file: firewalld has no drop-ins for zones, so a zone copy here would
+      # freeze Fedora's against future updates and a drifted copy could lock
+      # SSH out. The firewalld drop-in runs the adder each time the daemon
+      # starts, so enabling it later just works; while it stays disabled none
+      # of this runs.
+      - source: pangolin-firewalld-service.xml
+        destination: /usr/lib/firewalld/services/pangolin.xml
+      - source: firewalld.service.d-40-pangolin-ports.conf
+        destination: /usr/lib/systemd/system/firewalld.service.d/40-pangolin-ports.conf
+      - source: pangolin-firewall.sh
+        destination: /usr/libexec/pangolin-firewall.sh
       - source: 90-pangolin-setup-notice.sh
         destination: /etc/profile.d/90-pangolin-setup-notice.sh
       - source: greenboot-check-pangolin.sh
@@ -43,6 +58,7 @@ modules:
       - pangolin-prepare.sh
     snippets:
       - chmod 0755 /usr/lib/greenboot/check/required.d/95-purpose-check.sh
+      - chmod 0755 /usr/libexec/pangolin-firewall.sh
 
   - type: systemd
     user:

@@ -63,7 +63,7 @@ If you take this path anyway, do all of the following: keep the VNC console open
 
 Whatever you choose, two VPS-specific details matter:
 
-- **Firewall.** At this tier there is usually no provider security group, so the guest firewall is the only gate, and a converted system inherits the image's firewall config, not the old one's. Make sure TCP `80`/`443` (and UDP `51820`/`21820` where the variant tunnels) are open before you enable it, or you will lock yourself out over SSH.
+- **Firewall.** At this tier there is usually no provider security group, so the guest firewall is the only gate — and a converted system gets the image's firewall config, not the old host's. Our images ship the ports their service needs, so enabling the firewall should not lock you out; double-check `ssh` is allowed in whatever zone you use before enabling it on a remote box.
 - **Console.** Enable the provider's VNC console *before* you start, not after SSH stops working.
 
 ### Customizing services with Quadlet drop-ins
