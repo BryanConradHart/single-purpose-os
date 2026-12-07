@@ -1,0 +1,13 @@
+[Unit]
+Description=Create the Arcane encryption key on first boot
+# The container unit cannot start without the key, so this must finish first.
+Before=arcane-manager.service
+ConditionPathExists=!/etc/arcane/manager.env
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/arcane-manager-key.sh
+
+[Install]
+WantedBy=multi-user.target

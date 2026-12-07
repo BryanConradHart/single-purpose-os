@@ -21,22 +21,22 @@
 
     <section id="result" class="card" aria-live="polite">
       <p class="hint live-note">Updates live as you edit the form above.</p><h2>Install bundle</h2>
-      <p class="hint" id="bundle-empty">Enable a scenario above to generate your files.</p>
-      <p id="bundle-intro" hidden>Download the .zip: it contains <code>install.sh</code> and every file below. Run it from a live environment right after <code>bootc install to-disk</code>, passing the installed root partition (find it with <code>lsblk</code>, never the whole disk):
+      <div id="mode-field" hidden></div>
+      <p id="bundle-intro" hidden></p>
       <div id="quick-block"></div>
       <p class="zip-line"><a id="download-zip" class="button" download>Download .zip bundle</a></p>
-      <p class="hint">See the <a href="https://github.com/BryanConradHart/single-purpose-os/blob/main/variants/arcane-manager/README.md#install-with-customization">variant README</a> for the full install flow.</p>
+      <div id="script-block" hidden></div>
+      <p class="hint">See the <a href="https://github.com/BryanConradHart/single-purpose-os/blob/main/variants/arcane-manager/README.md#customization">variant README</a> for the full install flow.</p>
 
       <div id="bundle-files" hidden>
         <hr class="section-rule">
 
         <h3>Generated files</h3>
-        <p class="hint">Prefer to do it by hand? Each file is below with its own Copy and Download buttons. <code>install.sh</code> does the same installs for you.</p>
+        <p class="hint">Prefer to do it by hand? Each file is below with its own Copy and Download buttons. The script above does the same installs for you.</p>
         <div id="sec-custom" hidden></div>
         <div id="sec-volume" hidden></div>
         <div id="sec-env" hidden></div>
         <div id="sec-other" hidden></div>
-        <div id="script-block" hidden></div>
       </div>
     </section>
   </main>
@@ -47,14 +47,42 @@
     window.CUSTOMIZER_SPEC = {
       title: "Arcane Manager installation customizer",
       unit: "arcane-manager",
+      image: "ghcr.io/bryanconradhart/single-purpose-os-arcane-manager",
       bundleName: "arcane-manager-custom.zip",
-      envFile: { path: "/etc/arcane/manager-user.env", localName: "manager-user.env" },
-      intro: "Build a <code>20-custom.conf</code> drop-in for the Arcane Manager service by filling in the scenarios you need. Leave a scenario off and first-login setup will ask for it instead.",
+      envFile: {
+        path: "/etc/arcane/manager.env",
+        localName: "manager.env",
+        // Replacing a live key makes every credential Arcane stored unreadable.
+        // On a running machine the script refuses to overwrite a file that
+        // already carries a key; replacing it must be a deliberate act.
+        protect: {
+          pattern: "ARCANE_ENCRYPTION_KEY=..",
+          warning: "it already holds an Arcane encryption key; changing it makes existing manager data unreadable",
+        },
+      },
+      intro: "Build the Arcane Manager configuration. The encryption key is the one value Arcane needs to start; if you don't supply it here, the machine generates one at first boot. Strongly consider setting your own so you control the key that protects Arcane's stored secrets.",
+      // Volume= list baked into the shipped arcane-manager.container unit. A
+      // customization that replaces one of these mounts must reset and restate
+      // the list (the engine does this when a purpose/scenario sets `baked`).
+      bakedVolumes: [
+        "/run/podman/podman.sock:/var/run/docker.sock",
+        "/run/dbus/system_bus_socket:/run/dbus/system_bus_socket",
+        "/etc/containers/systemd:/etc/containers/systemd:rw",
+        "arcane-manager-data:/app/data",
+        "arcane-manager-projects:/opt/docker",
+      ],
+      // Container paths the image mounts that a general mount must not reuse.
+      // /app/data and /opt/docker are replaceable through their own scenarios.
+      reservedDests: [
+        { dest: "/var/run/docker.sock", reason: "It is the host Podman socket Arcane manages through." },
+        { dest: "/run/dbus/system_bus_socket", reason: "It is the host D-Bus socket Arcane needs." },
+        { dest: "/etc/containers/systemd", reason: "Arcane manages Quadlet units through it." },
+      ],
       scenarios: [
         {
           id: "app-url",
           title: "Public URL",
-          description: "The URL administrators use to reach Arcane. Set this when a reverse proxy or tailnet address fronts the manager; first-login setup otherwise asks for it.",
+          description: "The URL administrators use to reach Arcane. Set this when a reverse proxy or tailnet address fronts the manager.",
           fields: [
             { key: "url", label: "Arcane Manager URL", type: "url", placeholder: "https://arcane.example.com", pattern: "https?://[^\\s]+", patternMessage: "Enter a URL starting with http:// or https://." },
           ],
@@ -63,14 +91,13 @@
         {
           id: "encryption-key",
           title: "Encryption key",
-          description: "Arcane encrypts stored credentials with this key; if it is lost, stored secrets are unrecoverable. Setup generates one unless you supply it here. The key goes in a root-only environment file, not the drop-in.",
+          description: "Arcane encrypts every credential it stores with this key; if it is lost, stored secrets are unrecoverable. If you leave this off, the machine generates one for you at first boot — but that key is then only as protected as that file, so setting your own is recommended. The key goes in the root-only <code>manager.env</code>, not the drop-in.",
           fields: [
-            { key: "key", label: "Encryption key", type: "secret", pattern: "[A-Za-z0-9_\\-+/=]{32,}", patternMessage: "Use at least 32 characters (hex, base64, or any long random string).", generate: () => randomHex(32), generateLabel: "Generate a key" },
+            { key: "key", label: "Encryption key", type: "secret", pattern: "(?:hex:|base64:)?[A-Za-z0-9_\\-+/=]{32,}", patternMessage: "Use at least 32 characters (hex, base64, or any long random string), or a hex:/base64:-prefixed key.", generate: () => randomHex(32), generateLabel: "Generate a key" },
           ],
-          build: () => ({
-            container: ["EnvironmentFile=/etc/arcane/manager-user.env"],
-            env: ["ARCANE_ENCRYPTION_KEY=${key}"],
-          }),
+          // The shipped unit already declares EnvironmentFile=/etc/arcane/manager.env,
+          // so only the file's contents belong here.
+          build: () => ({ env: ["ARCANE_ENCRYPTION_KEY=${key}"] }),
         },
         window.customizerVolumeMounts({
           id: "mounts",
@@ -81,15 +108,15 @@
           exportPlaceholder: ":/srv/nfs/share",
           sharePlaceholder: "arcane",
           purposes: [
-            { value: "data", label: "Arcane data (database and settings)", article: "the", defaultName: "arcane-data", dest: "/app/data", mount: (n) => [`Volume=${n}:/app/data`] },
+            { value: "data", label: "Arcane data (database and settings)", article: "the", defaultName: "arcane-data", dest: "/app/data", replaceable: true, mount: (n) => [`Volume=${n}:/app/data`] },
             { value: "backups", label: "Arcane volume backups", article: "the", defaultName: "arcane-backups", dest: "/backups", mount: (n) => [`Volume=${n}:/backups`], env: (n) => [`Environment=ARCANE_BACKUP_VOLUME_NAME=${n}`] },
-            { value: "projects", label: "Arcane projects", article: "the", defaultName: "arcane-projects", dest: "/opt/docker", mount: (n) => [`Volume=${n}:/opt/docker`], env: () => ["Environment=ARCANE_PROJECTS_DIRECTORY=/opt/docker"] },
+            { value: "projects", label: "Arcane projects", article: "the", defaultName: "arcane-projects", dest: "/opt/docker", replaceable: true, mount: (n) => [`Volume=${n}:/opt/docker`], env: () => ["Environment=ARCANE_PROJECTS_DIRECTORY=/opt/docker"] },
           ],
         }),
         {
           id: "projects",
           title: "Projects on a host directory",
-          description: "Without this, Arcane's projects live inside the container and are lost when it updates. Setup asks for a location and writes this itself; supplying it here answers the question at install time.",
+          description: "By default Arcane's projects live in a named volume on the local disk. Point this at a host directory instead (for example a mount that survives reinstall or that you back up yourself) and it replaces that volume.",
           fields: [
             { key: "path", label: "Host directory for projects", placeholder: "/srv/arcane-projects", pattern: "/[^\\s]*", patternMessage: "Enter an absolute host path." },
           ],
@@ -99,7 +126,7 @@
               "Environment=ARCANE_PROJECTS_DIRECTORY=/opt/docker",
             ],
           }),
-          dests: () => [{ dest: "/opt/docker", key: "path" }],
+          dests: () => [{ dest: "/opt/docker", key: "path", replaceable: true }],
         },
         {
           id: "ownership",

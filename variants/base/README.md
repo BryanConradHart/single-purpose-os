@@ -49,24 +49,8 @@ The [installation instructions](../../README.md) cover the same technique for dr
 
 ## Building your own image
 
-Point a [BlueBuild](https://blue-build.org/) recipe at this image to get a blank slate with the platform conventions already in place — see [Customizing by extending an image](../../README.md#customizing-by-extending-an-image-advanced) in the root README.
+Point a [BlueBuild](https://blue-build.org/) recipe at this image to get a blank slate with the platform conventions already in place — see [Customizing by extending an image](../../README.md#customizing-by-extending-an-image) in the root README.
 
 ## Updates
 
-After installation, upgrades are handled through bootc. Check the current image state and upgrade to the newest build:
-
-```bash
-sudo bootc status
-sudo bootc upgrade --apply
-```
-
-To switch directly to a specific image tag:
-
-```bash
-sudo bootc switch --transport registry ghcr.io/bryanconradhart/single-purpose-os-base:vYYYY.MM.DD-HHMMSS-rRUN_NUMBER
-sudo systemctl reboot
-```
-
-Each build publishes a `latest` tag and a versioned tag in the form `vYYYY.MM.DD-HHMMSS-rRUN_NUMBER`. See the [published image page](https://github.com/BryanConradHart/single-purpose-os/pkgs/container/single-purpose-os-base) for available tags.
-
-The image health-checks each boot after an update and rolls back automatically if the update turns out to be broken — see [Automatic rollback after a failed update](../../README.md#automatic-rollback-after-a-failed-update). Automatic OS updates are opt-in; see [Automatic OS updates](../../README.md#automatic-os-updates-optional-off-by-default).
+For updating the OS image, pinning a build, automatic OS updates, and rollback, see [Updates](../../README.md#updates). Each build publishes a `latest` tag and a versioned tag in the form `vYYYY.MM.DD-HHMMSS-rRUN_NUMBER`; see the [published image page](https://github.com/BryanConradHart/single-purpose-os/pkgs/container/single-purpose-os-base) for available tags.

@@ -4,8 +4,8 @@
 # deadline stays under systemd's 90s default start timeout.
 set -euo pipefail
 
-# The unit is gated on setup completion; before enrollment there is no
-# purpose service to check.
+# The unit is gated on /etc/arcane/agent.env; before the credential file is
+# supplied there is no purpose service to check.
 [[ -f /etc/arcane/agent.env ]] || exit 0
 
 exec /usr/libexec/greenboot-check-container ghcr.io/getarcaneapp/agent:latest arcane-agent

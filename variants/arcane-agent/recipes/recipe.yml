@@ -8,8 +8,6 @@ modules:
 
   - type: files
     files:
-      - source: arcane-agent-enroll.sh
-        destination: /usr/libexec/arcane-agent-enroll.sh
       - source: 90-arcane-agent-setup-notice.sh
         destination: /etc/profile.d/90-arcane-agent-setup-notice.sh
       - source: arcane-agent.container
@@ -19,7 +17,6 @@ modules:
 
   - type: script
     snippets:
-      - chmod 0755 /usr/libexec/arcane-agent-enroll.sh
       - chmod 0755 /usr/lib/greenboot/check/required.d/95-purpose-check.sh
 
   - type: systemd

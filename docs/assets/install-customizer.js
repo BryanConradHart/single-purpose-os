@@ -87,6 +87,18 @@
   };
 
 
+  // A Quadlet `Volume=` list accumulates across drop-ins, so a customization
+  // that replaces a mount baked into the image's own unit must reset the list
+  // (a bare `Volume=`) and restate the mounts worth keeping; adding a second
+  // mount at the same container path is a hard podman error instead. `baked`
+  // is the exact list of Volume= values the shipped unit declares and
+  // `replaceDests` are the container paths the new mount supersedes.
+  const restatedVolumeLines = (baked, replaceDests) => {
+    const kept = (baked || []).filter((v) => !(replaceDests || []).includes((v.split(":")[1] || "")));
+    return ["Volume=", ...kept.map((v) => `Volume=${v}`)];
+  };
+  window.customizerRestateVolumes = restatedVolumeLines;
+
   const spec = window.CUSTOMIZER_SPEC;
   let repeatUid = 0;
   const form = document.querySelector("#scenario-form");
@@ -105,6 +117,17 @@
   };
   if (spec && !spec.bundleName) spec.bundleName = "install-customization.zip";
   const scenarioState = new Map();
+
+  // Both modes share every generated file (the drop-ins, volume files, and
+  // env files are byte-for-byte identical). Only install.sh/apply.sh and the
+  // run snippet differ: fresh installs the image onto a target disk from live
+  // media and edits the offline deployment it just created, while bootc switch
+  // writes into the running system's /etc and switches it onto the image.
+  // Fresh is the default because it is the flow the variant READMEs lead with.
+  // Either script is complete with zero files: it installs or switches onto the
+  // image's built-in defaults, so the output section is always usable.
+  let mode = "fresh";
+  const modeField = document.querySelector("#mode-field");
 
   const fieldInput = (scenario, field, groupInputs) => {
     const id = `${scenario.id}-${field.key}`;
@@ -421,7 +444,7 @@
         extraFiles.push(...(built.files || []).map((file) => ({ ...file, content: (file.raw ? file.content : file.content.map(sub)).join("\n") + "\n" })));
         if (state.scenario.dests) {
           for (const d of state.scenario.dests(values) || []) {
-            if (d && d.dest) destEntries.push({ dest: d.dest, key: d.key, group: result.group });
+            if (d && d.dest) destEntries.push({ dest: d.dest, key: d.key, group: result.group, replaceable: d.replaceable });
           }
         }
       };
@@ -433,8 +456,15 @@
     // container paths they mount via dests(); a collision is reported on
     // both offending mounts' fields so the error sits next to what is wrong.
     if (problems.length === 0) {
+      const reserved = new Map((spec.reservedDests || []).map((d) => [d.dest, d.reason]));
       const seenDest = new Map();
       for (const entry of destEntries) {
+        if (reserved.has(entry.dest) && !entry.replaceable) {
+          const message = `The image already mounts ${entry.dest}. ${reserved.get(entry.dest)}`;
+          if (entry.group && entry.key) showFieldError(entry.group, entry.key, message);
+          problems.push(`${entry.dest} is already used by the image; use a different container path.`);
+          continue;
+        }
         const earlier = seenDest.get(entry.dest);
         if (earlier) {
           const message = `Two mounts use the container path ${entry.dest}.`;
@@ -447,72 +477,260 @@
         }
       }
     }
+    // If a scenario replaces a mount that the image unit bakes (spec.
+    // bakedVolumes), Quadlet's accumulated Volume= list would end up with two
+    // mounts on that container path. Reset the list once, up front, and
+    // restate the baked mounts nobody replaced; the replacement mounts are
+    // already in containerLines.
+    if (problems.length === 0 && (spec.bakedVolumes || []).length) {
+      const bakedDests = spec.bakedVolumes.map((v) => (v.split(":")[1] || ""));
+      const replaced = new Set(destEntries.filter((e) => e.replaceable && bakedDests.includes(e.dest)).map((e) => e.dest));
+      if (replaced.size) containerLines.unshift(...restatedVolumeLines(spec.bakedVolumes, [...replaced]));
+    }
     return { containerLines, serviceLines, envLines, extraFiles, problems };
   };
 
   // install.sh lives next to the files it installs (inside the .zip) and is
   // also meant to be copied and pasted by hand. The header explains both
   // paths; everything below it is plain code.
-  const renderScript = (fileList) => {
-    // The deployment dir path contains an unpredictable checksum, so it is
-    // resolved with a glob BEFORE use: a mid-path glob that matches nothing
-    // stays literal and `install -D` would create junk directories named `*`
-    // while exiting 0. nullglob makes a non-matching glob expand to nothing,
-    // and the count check then fails loudly. Exactly one deployment is
-    // required: the script runs right after `bootc install to-disk`, which
-    // wiped the disk; anything else means the wrong device or not a fresh
-    // install, and other deployments are deliberately left untouched.
+  const renderFreshScript = (fileList) => {
+    // The bundle is the install: the script runs `bootc install to-disk`
+    // itself, then writes the generated files into the deployment it just
+    // created, so a fresh machine comes up customized on its first boot.
+    // bootc install wants the whole disk, but placing files needs the root
+    // partition, whose name is not knowable in advance -- so the script
+    // mounts each partition of the disk it just installed and keeps the one
+    // whose sysroot holds a deployment. The deployment dir name contains an
+    // unpredictable checksum, so it is listed with root privileges (the
+    // mount is root-only).
     // Post-install steps use offline-capable host-side commands, not `chroot`:
     // on composefs images (this project's base) a deployment dir's /usr is an
     // empty mount point, so chrooting into it finds no binaries.
     const lines = [
       "#!/usr/bin/env bash",
-      "# Installs the generated drop-in files onto the target disk.",
+      fileList.length
+        ? `# Installs ${spec.image} onto a target disk and places the generated files,`
+        : `# Installs ${spec.image} onto a target disk.`,
+      fileList.length
+        ? "# so the machine is customized from its very first boot."
+        : "# The machine boots with the image's built-in defaults.",
       "#",
-      "# From a live environment, right after the README's",
-      "# `bootc install to-disk ... /dev/sdX` step, run:",
-      "#   sudo bash install.sh /dev/sdX3",
-      "# (pass the installed system's root partition, not the whole disk;",
-      "# find it with `lsblk`)",
+      "# Boot a live environment such as the Fedora Workstation Live image,",
+      "# connect to the network, unpack this bundle, and run:",
+      "#   sudo bash install.sh /dev/REPLACE_WITH_TARGET_DISK",
       "#",
-      "# Copy-pasting by hand? Skip the next three lines -- they only make",
-      "# the file runnable as a script -- and set the device yourself:",
-      "#   INSTALL_DEVICE=/dev/sdX3",
+      "# This ERASES the disk you name. Check the device first and pass the",
+      "# whole disk (e.g. /dev/nvme0n1), never a partition and never the",
+      "# live USB:",
+      "#   lsblk -o NAME,SIZE,MODEL,TYPE,MOUNTPOINTS",
       "",
       "set -euo pipefail",
-      "cd \"$(dirname \"$0\")\"",
-      'INSTALL_DEVICE="${1:?pass the installed root partition as argument 1, e.g. sudo bash install.sh /dev/sda3 (find it with lsblk)}"',
+      'cd "$(dirname \"$0\")"',
+      `IMAGE_REF="${spec.image}:latest"`,
+      'TARGET_DISK="${1:?pass the target disk as argument 1, e.g. sudo bash install.sh /dev/nvme0n1 (list candidates with lsblk)}"',
       "",
-      "sudo mkdir -p /mnt/newroot",
-      "sudo mount \"$INSTALL_DEVICE\" /mnt/newroot",
-      "trap 'sudo umount /mnt/newroot 2>/dev/null || true' EXIT",
-      "shopt -s nullglob",
-      'DEPLOYS=(/mnt/newroot/sysroot/ostree/deploy/*/deploy/*.[0-9])',
-      "shopt -u nullglob",
-      '[ ${#DEPLOYS[@]} -eq 1 ] || { echo "expected exactly one deployment on $INSTALL_DEVICE (found ${#DEPLOYS[@]}) - wrong device, or not a fresh install?" >&2; exit 1; }',
-      'DEPLOY="${DEPLOYS[0]}"',
+      "# Install the image onto the disk. This erases it.",
+      "sudo podman run --rm --privileged --pid=host \\",
+      "  -v /var/lib/containers:/var/lib/containers \\",
+      "  -v /dev:/dev \\",
+      "  --security-opt label=type:unconfined_t \\",
+      '  "$IMAGE_REF" \\',
+      '  bootc install to-disk --wipe --generic-image "$TARGET_DISK"',
       "",
     ];
+    if (fileList.length) {
+      lines.push(
+        "# Mount the root partition (the one holding the new deployment)",
+        "# and place the generated files.",
+        "sudo mkdir -p /mnt/newroot",
+        "trap 'sudo umount /mnt/newroot 2>/dev/null || true' EXIT",
+        'DEPLOY=""',
+        'for part in $(lsblk -npo NAME "$TARGET_DISK"); do',
+        '  sudo mount "$part" /mnt/newroot 2>/dev/null || continue',
+        `  DEPLOY=$(sudo sh -c 'ls -d /mnt/newroot/sysroot/ostree/deploy/*/deploy/*.[0-9] 2>/dev/null' | head -n1 || true)`,
+        '  if [ -n "$DEPLOY" ]; then break; fi',
+        '  sudo umount /mnt/newroot',
+        "done",
+        '[ -n "$DEPLOY" ] || { echo "found no bootc deployment on $TARGET_DISK - wrong device?" >&2; exit 1; }',
+        "",
+      );
+    }
     for (const file of fileList) {
-      lines.push(`sudo install -D -m ${file.mode} ${file.name} \\`);
+      lines.push(`sudo install -D -m ${file.mode} "${file.name}" \\`);
       lines.push(`  "$DEPLOY/${file.dest}"`);
       if (file.after) lines.push(file.after);
       lines.push("");
     }
-    lines.push('echo "Done. Reboot and remove the live environment."');
+    lines.push('echo "Done. Reboot, remove the live environment, then sign in as core"');
+    lines.push('echo "(temporary password core, you choose a new one on first login)."');
     return lines.join("\n") + "\n";
   };
 
-  // Snippet for people who downloaded the .zip: list candidate devices,
-  // unpack, and run the script against the installed root partition.
-  const renderQuick = () => [
-    "# List candidate devices; pick the installed root partition (never the live USB)",
-    "lsblk -o NAME,SIZE,MODEL,TYPE,MOUNTPOINTS",
-    "",
-    `sudo unzip -o ~/${spec.bundleName} -d custom`,
-    "sudo bash custom/install.sh /dev/REPLACE_WITH_ROOT_PARTITION",
-    "rm -rf custom",
-  ].join("\n") + "\n";
+  // The same files, applied to the machine you are logged into right now:
+  // switch it onto the image and reboot into it. The files are written to
+  // /etc first -- /etc is user-owned and survives a bootc switch, so after
+  // the reboot the service comes up on the new image already customized.
+  // Anything already at a target path is copied aside first: the machine may
+  // already carry hand-written drop-ins or a previous customizer run, and
+  // nothing is overwritten silently. With no files to place the script is a
+  // plain `bootc switch`, which is still worth handing out on its own.
+  const renderLiveScript = (fileList) => {
+    const lines = [
+      "#!/usr/bin/env bash",
+      `# Switches the machine you are running on onto ${spec.image}`,
+      fileList.length
+        ? "# and places the generated files so they are active when it comes back up."
+        : "# and reboots into it.",
+      "#",
+      "# Run this ON the machine you want to change:",
+      "#   sudo bash apply.sh",
+      "#",
+      ...(fileList.length
+        ? ["# Any file this would replace is first copied to <name>.bak-<timestamp>,",
+           "# so existing customization on this machine is never lost.",
+           ""]
+        : []),
+      "set -euo pipefail",
+      'cd "$(dirname \"$0\")"',
+      `IMAGE_REF="${spec.image}:latest"`,
+    ];
+    if (fileList.length) {
+      lines.push(
+        'stamp="$(date +%Y%m%d-%H%M%S)"',
+        "",
+        "# install_live MODE SOURCE DEST -- DEST is an absolute /etc path; an",
+        "# existing file is backed up before the new one is written.",
+        "install_live() {",
+        "  local mode=$1 src=$2 dest=$3",
+        "  if [ -e \"$dest\" ]; then",
+        "    sudo cp -a \"$dest\" \"$dest.bak-$stamp\"",
+        "    echo \"backed up existing $dest as $dest.bak-$stamp\"",
+        "  fi",
+        "  sudo install -D -m \"$mode\" \"$src\" \"$dest\"",
+        "}",
+        "",
+        "# Place the generated files. /etc survives the switch, so these are",
+        "# in place before the new image boots.",
+        "",
+      );
+    }
+    for (const file of fileList) {
+      if (file.protect) {
+        // Some files must never be silently replaced on a running machine:
+        // e.g. an encryption key whose loss makes existing data unreadable.
+        // The guard aborts before anything is written; replacing deliberately
+        // requires removing the existing file first.
+        lines.push(
+          `if [ -e "/${file.dest}" ] && sudo grep -Eq '${file.protect.pattern}' "/${file.dest}" 2>/dev/null; then`,
+          `  echo "REFUSING to replace /${file.dest}: ${file.protect.warning}" >&2`,
+          '  echo "If you are certain the existing file may be destroyed, remove it and run this script again." >&2',
+          "  exit 1",
+          "fi",
+          "",
+        );
+      }
+      lines.push(`install_live ${file.mode} "${file.name}" "/${file.dest}"`);
+      if (file.afterLive) lines.push(...[].concat(file.afterLive));
+      lines.push("");
+    }
+    lines.push("# Switch this machine onto the image.");
+    lines.push('sudo bootc switch --transport registry "$IMAGE_REF"');
+    lines.push("");
+    lines.push(fileList.length
+      ? "# Reboot into it. The service starts on the new image with the files"
+      : "# Reboot into it.");
+    lines.push(fileList.length
+      ? "# above already in place."
+      : "# The service is already running the image's defaults.");
+    lines.push('echo "Done. Reboot now: sudo systemctl reboot"');
+    return lines.join("\n") + "\n";
+  };
+
+  const renderScript = (fileList) =>
+    mode === "live" ? renderLiveScript(fileList) : renderFreshScript(fileList);
+  const scriptName = () => (mode === "live" ? "apply.sh" : "install.sh");
+
+  // Snippet for people who downloaded the .zip: how to unpack and run it.
+  // The context (copy to the machine / boot live media, pick the target disk)
+  // lives in the intro paragraph above the snippet, so the commands here are
+  // kept bare.
+  const renderQuick = () => {
+    if (mode === "live") {
+      return [
+        `sudo unzip -o ${spec.bundleName} -d custom`,
+        "sudo bash custom/apply.sh",
+        "rm -rf custom",
+        "sudo systemctl reboot",
+      ].join("\n") + "\n";
+    }
+    return [
+      "# List candidate disks and pick the target (never the live USB)",
+      "lsblk -o NAME,SIZE,MODEL,TYPE,MOUNTPOINTS",
+      `sudo unzip -o ~/${spec.bundleName} -d custom`,
+      "sudo bash custom/install.sh /dev/REPLACE_WITH_TARGET_DISK",
+      "rm -rf custom",
+    ].join("\n") + "\n";
+  };
+
+  // True once any enabled scenario contributes a file to the bundle. The
+  // scripts are complete without files -- they just install or switch onto
+  // the image's defaults -- so the output section never goes empty.
+  let filesPresent = false;
+  const anyFiles = () => filesPresent;
+
+  // The output section describes the bundle even when no scenario is enabled:
+  // the scripts are complete on their own, so the defaults are installable
+  // without touching the form at all.
+  const bundleIntroText = () => (mode === "live"
+    ? (spec.bundleIntroLive || (anyFiles()
+        ? 'Download the .zip: it contains <code>apply.sh</code> and every file below. Copy it to the machine you want to change and run it there: it places these files (backing up anything already present), switches the machine onto this image, and asks you to reboot. After the reboot the service runs the new image with your customization already in place:'
+        : 'Download the .zip: it contains <code>apply.sh</code>. Copy it to the machine you want to change and run it there: it switches the machine onto this image and asks you to reboot. The image runs with its built-in defaults:'))
+    : (spec.bundleIntroFresh || (anyFiles()
+        ? 'Download the .zip: it contains <code>install.sh</code> and every file below. Boot a live environment and run the script with your target disk as its argument: it installs this image onto the disk (erasing it) and places these files before the first boot:'
+        : 'Download the .zip: it contains <code>install.sh</code>. Boot a live environment and run the script with your target disk as its argument: it installs this image onto the disk (erasing it) and the machine boots with the image\'s built-in defaults:')));
+
+  // The fresh / bootc switch choice sits at the top of the output section,
+  // right where the files appear: it selects which complete install flow the
+  // bundle drives, so it belongs with them, not above the form. It is always
+  // visible -- even with zero customization the bundle installs the image,
+  // and someone who just wants the plain `bootc switch` command should be
+  // able to take it. Radio inputs keep it keyboard- and screen-reader-
+  // friendly; the segmented look is styling only.
+  const MODE_OPTIONS = [
+    { value: "fresh", title: "Fresh install", note: "From live media: install the image onto a disk and customize it before its first boot." },
+    { value: "live", title: "bootc switch", note: "On the target host: place these files, switch onto the image, and reboot into it; existing files are backed up first." },
+  ];
+  const modeNote = () => {
+    const option = MODE_OPTIONS.find((o) => o.value === mode);
+    if (mode === "live" && !anyFiles()) return "On the target host: switch onto the image and reboot into it.";
+    if (mode === "fresh" && !anyFiles()) return "From live media: install the image onto a disk and boot with its built-in defaults.";
+    return option.note;
+  };
+  const renderModeField = () => {
+    if (!modeField) return;
+    modeField.textContent = "";
+    const group = el("div", { class: "mode-tabs", role: "radiogroup", "aria-label": "Where to apply these files" });
+    const caption = el("p", { class: "mode-caption" });
+    for (const option of MODE_OPTIONS) {
+      const id = `mode-${option.value}`;
+      const radio = el("input", { type: "radio", name: "mode", id, value: option.value });
+      radio.checked = mode === option.value;
+      radio.addEventListener("change", () => {
+        if (!radio.checked) return;
+        mode = option.value;
+        caption.textContent = modeNote();
+        refresh();
+      });
+      const label = el("label", { class: "mode-tab", for: id });
+      label.appendChild(radio);
+      label.appendChild(el("span", { text: option.title }));
+      group.appendChild(label);
+    }
+    caption.textContent = modeNote();
+    group.appendChild(caption);
+    modeField.appendChild(group);
+  };
+
 
 
   const makeBlobLink = (link, text, filename) => {
@@ -595,24 +813,12 @@
       ? "Fix the highlighted fields above to generate your files."
       : "";
     const anyScenario = [...scenarioState.values()].some((state) => state.toggle.checked);
-    // The unpack-and-run snippet and the (disabled) download are always on the
-    // page, so someone holding a previously built .zip needs nothing else.
-    // Everything else appears once a scenario is enabled and every field is valid.
-    const ready = anyScenario && problems.length === 0;
-    if (bundleEmpty) {
-      bundleEmpty.textContent = "Enable a scenario above to generate your files.";
-      bundleEmpty.hidden = anyScenario;
-    }
-    if (bundleIntro) bundleIntro.hidden = !ready;
-    if (bundleFiles) bundleFiles.hidden = !ready;
-    setBundleEnabled(ready);
-    quickBlock.replaceChildren(fileBlock({ name: "unpack and run", text: renderQuick(), downloadName: null, downloadLabel: "" }));
-    if (!ready) {
-      // Drop the previous render's blocks; their blob URLs are already gone.
-      for (const section of Object.values(sections)) section?.replaceChildren();
-      scriptBlock.hidden = true;
-      return;
-    }
+    // The scripts work with no scenario enabled at all -- they install or
+    // switch onto the image's built-in defaults -- so the whole output
+    // section is always live. `ready` only guards against half-filled fields:
+    // while an enabled scenario has invalid input there is nothing trustworthy
+    // to show yet.
+    const ready = !anyScenario || problems.length === 0;
     // The main container drop-in only exists when a scenario contributes
     // container/service lines; scenarios that ship their own files (e.g.
     // automatic updates) must not force out an empty 20-custom.conf.
@@ -626,24 +832,41 @@
     const dropinText = hasDropin ? dropin.join("\n") + "\n" : "";
     const envText = envLines.length ? envLines.join("\n") + "\n" : "";
     const deployDest = (file) => file.dest || `etc/containers/systemd/${file.name}`;
-    // Everything install.sh installs, in install order: drop-in, extras, env file.
-    const fileList = [
+    // Everything the script installs, in install order: drop-in, extras, env file.
+    const fileList = ready ? [
       ...(hasDropin ? [{ name: "20-custom.conf", dest: `etc/containers/systemd/${spec.unit}.container.d/20-custom.conf`, mode: "0644" }] : []),
-      ...extraFiles.map((file) => ({ name: file.name, dest: deployDest(file), mode: file.mode || "0644", after: file.after })),
-    ];
-    if (envLines.length) fileList.push({ name: spec.envFile.localName, dest: spec.envFile.path.replace(/^\/+/, ""), mode: "0600" });
+      ...extraFiles.map((file) => ({ name: file.name, dest: deployDest(file), mode: file.mode || "0644", after: file.after, afterLive: file.afterLive })),
+    ] : [];
+    if (ready && envLines.length) fileList.push({ name: spec.envFile.localName, dest: spec.envFile.path.replace(/^\/+/, ""), mode: "0600", protect: spec.envFile.protect });
+    filesPresent = fileList.length > 0;
+    if (bundleEmpty) bundleEmpty.hidden = true;
+    if (bundleIntro) {
+      bundleIntro.hidden = !ready;
+      // The wording differs by mode and by whether the bundle carries files.
+      if (ready) bundleIntro.innerHTML = bundleIntroText();
+    }
+    if (bundleFiles) bundleFiles.hidden = !filesPresent;
+    if (modeField) modeField.hidden = false;
+    setBundleEnabled(ready);
+    quickBlock.replaceChildren(fileBlock({ name: mode === "live" ? "run on the target host" : "unpack and run", text: renderQuick(), downloadName: null, downloadLabel: "" }));
+    if (!ready) {
+      // Drop the previous render's blocks; their blob URLs are already gone.
+      for (const section of Object.values(sections)) section?.replaceChildren();
+      scriptBlock.hidden = true;
+      return;
+    }
     const scriptText = renderScript(fileList);
     renderSection(sections.custom, "Drop-in", hasDropin ? [{ name: "20-custom.conf", text: dropinText }] : []);
     renderSection(sections.volume, "Volume files", extraFiles.filter((file) => file.name.endsWith(".volume")).map((file) => ({ name: file.name, text: file.content })));
     renderSection(sections.env, "Environment file", envLines.length ? [{ name: spec.envFile.localName, text: envText }] : []);
     renderSection(sections.other, "Additional files", extraFiles.filter((file) => !file.name.endsWith(".volume")).map((file) => ({ name: file.name, text: file.content })));
     scriptBlock.hidden = false;
-    scriptBlock.replaceChildren(fileBlock({ name: "install.sh", text: scriptText }));
-    // The .zip always exists: install.sh plus every supporting file.
+    scriptBlock.replaceChildren(fileBlock({ name: scriptName(), text: scriptText }));
+    // The .zip always exists: the script plus every supporting file.
     if (downloadZip) {
       if (downloadZip.dataset.url) URL.revokeObjectURL(downloadZip.dataset.url);
       const zipFiles = [
-        { name: "install.sh", content: scriptText, mode: 0o100755 },
+        { name: scriptName(), content: scriptText, mode: 0o100755 },
         ...(hasDropin ? [{ name: "20-custom.conf", content: dropinText }] : []),
         ...extraFiles.map((file) => ({ name: file.name, content: file.content, ...(file.mode ? { mode: parseInt(file.mode, 8) } : {}) })),
         ...(envLines.length ? [{ name: spec.envFile.localName, content: envText, mode: 0o100600 }] : []),
@@ -659,6 +882,7 @@
     document.title = spec.title;
     document.querySelector("h1").textContent = spec.title;
     document.querySelector("#intro").innerHTML = spec.intro;
+    renderModeField();
     for (const scenario of spec.scenarios) cards.appendChild(renderScenario(scenario));
     const generate = document.querySelector("#generate");
     if (generate) generate.addEventListener("click", refresh);
