@@ -44,7 +44,7 @@ modules:
       # of this runs.
       - source: pangolin-firewalld-service.xml
         destination: /usr/lib/firewalld/services/pangolin.xml
-      - source: firewalld.service.d-40-pangolin-ports.conf
+      - source: pangolin-ports-firewalld-dropin.conf
         destination: /usr/lib/systemd/system/firewalld.service.d/40-pangolin-ports.conf
       - source: pangolin-firewall.sh
         destination: /usr/libexec/pangolin-firewall.sh
