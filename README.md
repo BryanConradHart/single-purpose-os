@@ -1,6 +1,6 @@
 # Single-Purpose OS
 
-Lightweight, reproducible bootc images that turn a homelab server into one focused service each. Every image is a [uCore](https://github.com/ublue-os/ucore) (Fedora CoreOS) base plus a single purpose, updated through bootc, with no hardware-specific configuration and no workload extras beyond that purpose. All images are published to GHCR.
+Lightweight, reproducible bootc images that turn a homelab server or VPS into one focused service each. Every image is a [uCore](https://github.com/ublue-os/ucore) (Fedora CoreOS) base plus a single purpose, updated through bootc, with no hardware-specific configuration and no workload extras beyond that purpose. All images are published to GHCR.
 
 This repository is the hardware-neutral sibling of [strix-halo-server](https://github.com/BryanConradHart/strix-halo-server), which builds Strix Halo-tuned variants on top of these images.
 
@@ -11,6 +11,7 @@ This repository is the hardware-neutral sibling of [strix-halo-server](https://g
 | [Base](variants/base/README.md) | `ghcr.io/bryanconradhart/single-purpose-os-base` | Minimal platform image. A starting point for downstream images such as strix-halo-server, not a workload. |
 | [Arcane Manager](variants/arcane-manager/README.md) | `ghcr.io/bryanconradhart/single-purpose-os-arcane-manager` | [Arcane](https://github.com/getarcaneapp/arcane) for administering local and remote container environments. |
 | [Arcane Agent](variants/arcane-agent/README.md) | `ghcr.io/bryanconradhart/single-purpose-os-arcane-agent` | The [Arcane agent](https://github.com/getarcaneapp/arcane) for hosts that connect outbound to Arcane Manager. |
+| [Pangolin](variants/pangolin/README.md) | `ghcr.io/bryanconradhart/single-purpose-os-pangolin` | [Pangolin](https://pangolin.net) with Traefik and Gerbil, running rootless with zero-trust tunneling. |
 
 ## Install
 
@@ -39,6 +40,26 @@ sudo podman run --rm --privileged --pid=host \
 ```
 
 After a fresh install, reboot, remove the live environment, and sign in as `core` with the temporary password `core`; you choose a new password at first login. Place the customization files from the variant's customizer in `/etc` (the customizer names the exact paths), then restart the variant's service. On a bootc system `/etc` survives a switch, so the files may be placed before or after rebooting.
+
+### Installing on a VPS
+
+A cheap KVM VPS (Racknerd and similar) is a fine target, but a normal VPS install is not yet a bootc system, so the paved paths above don't apply as-is.
+
+Worth clearing up first: **`bootc switch` cannot convert a normal distro.** It only re-points a system already running a bootc image, so installing the `bootc` package on plain Fedora, Ubuntu, or Debian and running `switch` does nothing. That leaves three options:
+
+**1. Fresh install from a live environment — recommended.** Ask the provider to mount a custom ISO (Racknerd does this free of charge from a support ticket; give them a direct download URL for a Fedora live ISO), boot it, open the provider's VNC console, and run the `bootc install to-disk` command from [Manual install](#manual-install). A failed attempt never touches a bootloader you depend on, which makes this the only path where a mistake costs you an hour rather than the box.
+
+**2. Convert the existing install in place.** Run `system-reinstall-bootc` on the VPS and it installs the image alongside your running system, then reboots into it. The result is a proper immutable system, but expect the following:
+
+- Your old system's configuration and data do **not** come along. The new system's `/etc` comes entirely from the image, and old files stay behind under `/sysroot` for you to copy by hand if you want them.
+- The image has no password and no SSH key of its own, so unless you add yours during the install you can lock yourself out of a machine you can only reach over SSH.
+- There is no undo. Your recovery is the provider's reinstall.
+
+If you take this path: keep the VNC console open through the first boot; add `--karg="console=ttyS0,115200"` so the serial console shows something; pass your key with `--root-ssh-authorized-keys`; and check `bootc --version` on the host first, since some 1.16.x releases fail this install outright.
+
+**3. Skip bootc.** Rootless Podman, Quadlet units, and `loginctl enable-linger` work on stock Fedora, Debian, and Ubuntu. You keep the containers and the declarative units and lose the read-only OS, atomic upgrades, and automatic rollback — a defensible trade where reinstalling is one click.
+
+Whatever you choose, open the provider's **VNC console before you start**, not after SSH stops working. At this tier there is usually no provider firewall, so the machine's own firewall is the only gate; our images already allow the ports their service needs, but double-check `ssh` is allowed before enabling it on a remote box.
 
 ### Customizing services with Quadlet drop-ins
 

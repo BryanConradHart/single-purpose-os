@@ -1,0 +1,70 @@
+name: single-purpose-os-pangolin
+description: Single-purpose bootc image for homelabs running Pangolin behind Traefik with the Gerbil tunnel
+base-image: ghcr.io/ublue-os/ucore
+image-version: stable
+
+modules:
+  - from-file: ../../../shared/spos-modules.yml
+
+  - type: files
+    files:
+      # The four Quadlet units are upstream's (fosrl/pangolin install/config,
+      # mirrored by docs.pangolin.net's Podman Quadlets guide), shipped in
+      # the distro path for core's user manager (uid 1000). All image-specific
+      # adaptations live in the 10-image.conf drop-ins, so an upstream change
+      # stays a one-file diff per unit.
+      - source: services.pod
+        destination: /usr/share/containers/systemd/users/1000/services.pod
+      - source: pangolin.container
+        destination: /usr/share/containers/systemd/users/1000/pangolin.container
+      - source: gerbil.container
+        destination: /usr/share/containers/systemd/users/1000/gerbil.container
+      - source: traefik.container
+        destination: /usr/share/containers/systemd/users/1000/traefik.container
+      - source: services.pod.d-10-image.conf
+        destination: /usr/share/containers/systemd/users/1000/services.pod.d/10-image.conf
+      - source: pangolin.container.d-10-image.conf
+        destination: /usr/share/containers/systemd/users/1000/pangolin.container.d/10-image.conf
+      - source: gerbil.container.d-10-image.conf
+        destination: /usr/share/containers/systemd/users/1000/gerbil.container.d/10-image.conf
+      - source: traefik.container.d-10-image.conf
+        destination: /usr/share/containers/systemd/users/1000/traefik.container.d/10-image.conf
+      - source: pangolin.tmpfiles.conf
+        destination: /usr/lib/tmpfiles.d/pangolin.conf
+      - source: 60-pangolin-ports.sysctl.conf
+        destination: /usr/lib/sysctl.d/60-pangolin-ports.conf
+      # Ports Pangolin needs are opened for you, so nothing is manual. The
+      # base image installs firewalld but leaves it disabled, so inbound is
+      # already unrestricted; these make it stay unrestricted if the host
+      # ever enables it. Only a service definition is shipped, never a zone
+      # file: firewalld has no drop-ins for zones, so a zone copy here would
+      # freeze Fedora's against future updates and a drifted copy could lock
+      # SSH out. The firewalld drop-in runs the adder each time the daemon
+      # starts, so enabling it later just works; while it stays disabled none
+      # of this runs.
+      - source: pangolin-firewalld-service.xml
+        destination: /usr/lib/firewalld/services/pangolin.xml
+      - source: pangolin-ports-firewalld-dropin.conf
+        destination: /usr/lib/systemd/system/firewalld.service.d/40-pangolin-ports.conf
+      - source: pangolin-firewall.sh
+        destination: /usr/libexec/pangolin-firewall.sh
+      - source: 90-pangolin-setup-notice.sh
+        destination: /etc/profile.d/90-pangolin-setup-notice.sh
+      - source: greenboot-check-pangolin.sh
+        destination: /usr/lib/greenboot/check/required.d/95-purpose-check.sh
+
+  - type: script
+    scripts:
+      - pangolin-prepare.sh
+    snippets:
+      - chmod 0755 /usr/lib/greenboot/check/required.d/95-purpose-check.sh
+      - chmod 0755 /usr/libexec/pangolin-firewall.sh
+
+  - type: systemd
+    user:
+      enabled:
+        # Podman ships this timer for the user manager; it restarts units
+        # marked AutoUpdate=registry when an image digest changes. Linger
+        # (baked by pangolin-prepare.sh) makes core's manager run at boot,
+        # so updates apply with no login.
+        - podman-auto-update.timer

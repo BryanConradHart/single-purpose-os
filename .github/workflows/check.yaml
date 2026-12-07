@@ -16,6 +16,7 @@ jobs:
           - base
           - arcane-manager
           - arcane-agent
+          - pangolin
     permissions:
       contents: read
 

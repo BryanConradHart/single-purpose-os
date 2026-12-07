@@ -133,3 +133,41 @@ Everything the generated script runs against the mounted deployment uses host-si
 - Upstream `bootc install --root-ssh-authorized-keys` is silently ignored on composefs images (bootc-dev/bootc#2535), so writing the drop-in ourselves is required regardless of what the installer supports.
 - Trade-off accepted: because the drop-in lives in `/etc`, a key manually deleted from `authorized_keys` returns at the next boot until the drop-in is also removed; the page copy tells users this.
 - Recording this because "just chroot and run systemctl" is the natural first instinct and would silently regress the auto-update and SSH scenarios.
+
+## 0008. Pangolin runs as rootless user Quadlets with baked-in linger, gated on `/etc/pangolin/config`
+
+### Context
+
+Pangolin's official self-host guide for Podman Quadlets deploys the stack (Pangolin, Gerbil, Traefik in one pod) rootless, and this variant reuses those units verbatim. That collides with two of this project's rules: machine config must live under `/etc` to survive `bootc switch` (the guide puts it under the user's home), and headless machines must come up with their service running after a reboot even though nobody ever logs in as the rootless user.
+
+### Decision
+
+The four upstream units ship unmodified under `/usr/share/containers/systemd/users/1000/` (core's Quadlet search path), and every adaptation lives in per-unit `10-image.conf` drop-ins: each gains `ConditionPathExists=/etc/pangolin/config/config.yml` (the gate), absolute `:z`-labeled volume paths replacing the guide's relative ones, and Gerbil's `AddCapability=` reset to `NET_ADMIN` alone. The build bakes `loginctl enable-linger`'s artifact (`/var/lib/systemd/linger/core`) and a subuid/subgid entry for `core`, enables podman's own user `podman-auto-update.timer` via the blue-build `systemd: user: enabled:` module, and sets `net.ipv4.ip_unprivileged_port_start=80` host-wide in `/usr/lib/sysctl.d` (the guide's "option 1" for binding 80/443 rootless). The config tree `/etc/pangolin/config` is created and owned by `core` through a tmpfiles drop-in.
+
+### Rationale
+
+- Linger is the only supported way to start `user@1000.service` at boot without a login; once the user manager runs, the Quadlet generator auto-enables the units via their `[Install] WantedBy=default.target`, so no enable step (and no chroot, per 0007) is needed for the stack itself.
+- Config under the home directory would be destroyed by a `bootc switch`; `/etc/pangolin/config` follows the same persistence rule as every other variant, at the cost of restating the volume mounts with absolute paths (list keys accumulate across drop-ins, so the drop-in resets `Volume=` first).
+- `SYS_MODULE` is never in the user namespace's bounding set, so Gerbil's upstream capability list can only be trimmed, not kept; the WireGuard kernel module still autoloads host-side when the tunnel is created, so `NET_ADMIN` alone works.
+- The unprivileged-port sysctl must be host-wide: rootless `pasta` binds the published ports in the host network namespace as `core`.
+- Every unit is gated on the gate file because an unconfigured Pangolin crash-loops (it refuses to start without `config.yml`), and a crash-looping purpose service fails greenboot and trips rollback; a conditioned skip is the honest "not configured yet" state, same as the other variants.
+- Recording this because the natural reading of "reuse upstream" is "copy the guide's layout", which would put secrets in the home dir and leave the stack dead until someone logs in.
+
+## 0009. Pangolin's ports are opened by the image, never by shipping firewalld zone files
+
+### Context
+
+The Pangolin pod publishes 80/tcp, 443/tcp and 51820/21820/udp, and the base image (uCore) installs firewalld with the Fedora server profile while leaving the service disabled, so inbound is unrestricted by default. The obvious way to guarantee the ports stay reachable is to ship zone files under `/usr/lib/firewalld/zones/` that reference them; the alternative the docs took was telling users to open the ports themselves.
+
+### Decision
+
+The image ships only a firewalld *service* definition (`/usr/lib/firewalld/services/pangolin.xml`) and a drop-in on `firewalld.service` whose `ExecStartPost` adds that service to whatever zone firewalld already reports as default. No zone file is shipped, and nothing enables or starts firewalld. The variant README says the ports are handled rather than listing them as a manual step.
+
+### Rationale
+
+- firewalld has no drop-ins for zones: a file in `/etc` (or `/usr/lib`) fully replaces the packaged one, so shipping a copy of `FedoraServer.xml`/`public.xml` freezes Fedora's definition against future image updates, and a copy that drifts from the real one can drop `ssh` and lock a headless host out.
+- Adding to the *current* default zone rather than naming one means the image keeps working if the user changes zones, and it never overrides their choice.
+- Running from `firewalld.service`'s `ExecStartPost` makes it self-maintaining: enabling firewalld later takes effect on that start instead of waiting for a reboot, and while firewalld stays disabled none of it runs, so the default stays untouched.
+- The adder always exits 0 and adds at runtime as well as permanently: a failing `ExecStartPost` would fail firewalld itself, and `firewall-cmd --reload` would trigger `FlushAllOnReload` and wipe the rules netavark added for Podman's rootless port forwarding.
+- Rootless published ports are not blocked by firewalld's own settings (`StrictForwardPorts` does not apply to rootless), and netavark auto-trusts Podman subnets, so the default zone is the only thing that can drop these ports.
+- Recording this because "ship the zone files the image owns" is the intuitive fix and is the one option that can brick remote access.
