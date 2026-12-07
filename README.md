@@ -1,6 +1,6 @@
 # Single-Purpose OS
 
-Lightweight, reproducible bootc images that turn a homelab server into one focused service each. Every image is a [uCore](https://github.com/ublue-os/ucore) (Fedora CoreOS) base plus a single purpose, updated through bootc, with no hardware-specific configuration and no workload extras beyond that purpose. All images are published to GHCR.
+Lightweight, reproducible bootc images that turn a homelab server or VPS into one focused service each. Every image is a [uCore](https://github.com/ublue-os/ucore) (Fedora CoreOS) base plus a single purpose, updated through bootc, with no hardware-specific configuration and no workload extras beyond that purpose. All images are published to GHCR.
 
 This repository is the hardware-neutral sibling of [strix-halo-server](https://github.com/BryanConradHart/strix-halo-server), which builds Strix Halo-tuned variants on top of these images.
 
@@ -40,6 +40,31 @@ sudo podman run --rm --privileged --pid=host \
 ```
 
 After a fresh install, reboot, remove the live environment, and sign in as `core` with the temporary password `core`; you choose a new password at first login. Place the customization files from the variant's customizer in `/etc` (the customizer names the exact paths), then restart the variant's service. On a bootc system `/etc` survives a switch, so the files may be placed before or after rebooting.
+
+### Installing on a VPS
+
+A cheap KVM VPS (Racknerd and similar) is a fine target, but the install paths differ from bare metal and one of them can leave the machine unbootable with nobody standing in front of it. Pick deliberately.
+
+First, a misconception worth clearing up: **`bootc switch` does not convert a normal distro.** It only re-points a system that is *already* a bootc/ostree deployment. A plain Fedora Server, Ubuntu, or Debian install on a VPS has a package-managed root and no `/sysroot` deployment, so installing the `bootc` package on it and running `switch` does nothing useful. Fedora being "the same family" does not make it convertible by `switch`.
+
+That leaves three options:
+
+**1. Fresh install from a live environment — recommended.** Ask the provider to mount a custom ISO (Racknerd does this free of charge from a support ticket; give them a direct download URL for a Fedora live ISO), boot it, open the HTML5 VNC console, and run the `bootc install to-disk` command from [Manual install](#manual-install). The installer does the whole partition layout itself, and a failed attempt never touches a bootloader you depend on. This is the only path where a mistake costs you an hour rather than the box.
+
+**2. In-place conversion of the existing distro.** The tool for this is `system-reinstall-bootc` (a wrapper around `bootc install to-existing-root`), run on the VPS itself: it installs the image *alongside* your running root and reboots into it. The result is a proper immutable system. Budget for what it does to your machine:
+
+- `/boot` is wiped early, before the image is even fetched, and the provider's EFI entries are rewritten. If anything goes wrong at this point the box does not come back on its own.
+- `/etc` and `/var` are **not** migrated. The new system's `/etc` comes entirely from the image; your old root is reachable afterwards at `/sysroot`, so anything you care about (SSH keys, network config, data under `/var`) has to be copied by hand afterwards.
+- The image ships no password and no SSH key, so unless you inject one you can lock yourself out of a headless machine.
+
+If you take this path anyway, do all of the following: keep the VNC console open through the first boot; pass `--karg="console=ttyS0,115200"` so the serial console has output; and inject your SSH key before rebooting, either with `--root-ssh-authorized-keys` or by mounting the new deployment with `bootc install mount --sysroot /target --latest /mnt/installed` and writing into its `/etc`. Check `bootc --version` on the host first — some 1.16.x releases have a known `to-existing-root` failure on systemd's default shared mount propagation. And note there is no rollback to the old distro: your recovery is the provider's reinstall.
+
+**3. Skip bootc.** Rootless Podman, Quadlet units, and `loginctl enable-linger` work on stock Fedora, Debian, and Ubuntu, and give you the containers and the declarative units — just no read-only `/usr`, no atomic OS upgrades, and no automatic rollback. On a VPS where reinstall is one click, that is a defensible trade.
+
+Whatever you choose, two VPS-specific details matter:
+
+- **Firewall.** At this tier there is usually no provider security group, so the guest firewall is the only gate, and a converted system inherits the image's firewall config, not the old one's. Make sure TCP `80`/`443` (and UDP `51820`/`21820` where the variant tunnels) are open before you enable it, or you will lock yourself out over SSH.
+- **Console.** Enable the provider's VNC console *before* you start, not after SSH stops working.
 
 ### Customizing services with Quadlet drop-ins
 

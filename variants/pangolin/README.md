@@ -1,6 +1,6 @@
 # Single-Purpose OS (Pangolin)
 
-This image turns a homelab server into a [Pangolin](https://pangolin.net) host: the Pangolin dashboard and API, Traefik as its reverse proxy with Let's Encrypt, and Gerbil for zero-trust tunneling — exactly the stack described in Pangolin's [Podman Quadlets (Rootless)](https://docs.pangolin.net/self-host/manual/podman-quadlets) guide. The four Quadlet units are upstream's; every image-specific adaptation lives in small drop-ins beside them.
+This image turns a homelab server or VPS into a [Pangolin](https://pangolin.net) host: the Pangolin dashboard and API, Traefik as its reverse proxy with Let's Encrypt, and Gerbil for zero-trust tunneling — exactly the stack described in Pangolin's [Podman Quadlets (Rootless)](https://docs.pangolin.net/self-host/manual/podman-quadlets) guide. The four Quadlet units are upstream's; every image-specific adaptation lives in small drop-ins beside them.
 
 Everything runs **rootless** as the `core` user, and the stack **starts automatically at boot with no login ever required** (linger is baked into the image), so the machine works headless after any reboot.
 
@@ -9,6 +9,15 @@ Image: `ghcr.io/bryanconradhart/single-purpose-os-pangolin`
 ## Install
 
 Use the [installation customizer](https://bryanconradhart.github.io/single-purpose-os/install/pangolin.html): the paved path onto this image. It generates the install script and files that carry your host-specific configuration, and it supports both fresh bare-metal installs and `bootc switch` onto a machine already running any bootc image. **Pangolin will not start until its machine config exists** — the customizer generates it, so customization is required; see [Customization](#customization).
+
+### On a VPS
+
+Pangolin is a good fit for a small KVM VPS (Racknerd and similar), but a VPS is not a bootc machine yet, and `bootc switch` cannot convert one — it only re-points a system that already runs a bootc image. See [Installing on a VPS](../../README.md#installing-on-a-vps) in the main README for the options and the risks of each; the short version is to have the provider mount a live ISO and do a fresh install, and to keep the VNC console open through the first boot.
+
+Two things to check on a VPS specifically:
+
+- **Ports.** There is usually no provider firewall at this tier, so the guest's own firewall is the only gate: open TCP `80`/`443`, plus UDP `51820` and `21820` if tunneling is on. Do it before you enable the firewall, or you will lose your SSH session.
+- **Tunneling on a VPS.** Gerbil is what makes public ports unnecessary, but a VPS already has a public IP, so turning tunneling off (the customizer's checkbox) and exposing Traefik directly is a reasonable choice there; leaving it on is fine too and hides Pangolin behind the zero-trust overlay.
 
 ## Customization
 
