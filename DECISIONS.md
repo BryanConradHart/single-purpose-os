@@ -171,3 +171,21 @@ The image ships only a firewalld *service* definition (`/usr/lib/firewalld/servi
 - The adder always exits 0 and adds at runtime as well as permanently: a failing `ExecStartPost` would fail firewalld itself, and `firewall-cmd --reload` would trigger `FlushAllOnReload` and wipe the rules netavark added for Podman's rootless port forwarding.
 - Rootless published ports are not blocked by firewalld's own settings (`StrictForwardPorts` does not apply to rootless), and netavark auto-trusts Podman subnets, so the default zone is the only thing that can drop these ports.
 - Recording this because "ship the zone files the image owns" is the intuitive fix and is the one option that can brick remote access.
+
+## 0010. The Arcane variants support rootless projects through baked-in linger, while the agent and manager stay rootful
+
+### Context
+
+Arcane Manager and the Arcane Agent manage containers on the host through a mounted Podman socket. As shipped, both ran as system Quadlets against the rootful `podman.socket` only, so Arcane could manage rootful projects but had no way to reach a rootless Podman: a headless host has no logged-in user, so `core`'s user manager (and its `podman.socket`) never started, and rootless projects could not run at all.
+
+### Decision
+
+The agent and manager stay rootful system Quadlets — they keep using the rootful `podman.socket` for themselves. To add rootless support, the image bakes in the same rootless prerequisites the Pangolin variant uses (see 0008): a `core` home directory, a subuid/subgid range, and `loginctl enable-linger`'s artifact (`/var/lib/systemd/linger/core`), and enables the user `podman.socket` and `podman-auto-update.timer` in `core`'s user manager. The agent and manager each additionally mount `core`'s rootless socket (`/run/user/1000/podman/podman.sock`) and gain `Requires=`/`After=` on `user@1000.service` so the socket exists before they start. Arcane therefore reaches rootful projects through the rootful socket and rootless projects through the mounted rootless socket, with one agent service and one user Podman service.
+
+### Rationale
+
+- Rootful and rootless Podman are inherently two instances (two UIDs), so "one socket for both" is impossible; the honest model is one service per side, reached through their own socket. Keeping the agent/manager rootful avoids relocating them and avoids making linger a hard requirement for the agent's own startup beyond the user manager it now depends on.
+- Linger is the only supported way to start `user@1000.service` (and therefore the user `podman.socket`) at boot without a login; this is the same mechanism 0008 relies on, so the pattern is already proven in this repo.
+- `Requires=`/`After=` on `user@1000.service` guarantees the rootless socket file exists before the bind mount is resolved at container start; without it a missing source would fail the agent/manager start.
+- Enabling the user `podman.socket` (not just the auto-update timer) is required because Arcane connects to the rootless Podman *API*; the timer alone would not expose the socket.
+- Recording this because the natural assumption is that a rootful agent can only manage rootful projects, and that adding rootless means moving the agent itself to rootless — neither of which is necessary.

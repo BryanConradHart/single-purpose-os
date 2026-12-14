@@ -4,6 +4,8 @@ This image turns a homelab server into an [Arcane](https://github.com/getarcanea
 
 The agent also mounts the host system D-Bus socket to control rootful systemd services, and shares the writable `/etc/containers/systemd` directory where Podman installs Quadlets.
 
+The image supports both **rootful and rootless** projects. The agent runs against the rootful Podman socket, and the image also enables lingering for the `core` user so its rootless Podman (user manager, `podman.socket`, and a subuid/subgid range) runs at boot; the agent mounts that rootless socket too, so Arcane Manager can deploy and manage rootless projects headlessly with no login.
+
 Image: `ghcr.io/bryanconradhart/single-purpose-os-arcane-agent`
 
 ## Install

@@ -4,6 +4,8 @@ This image turns a homelab server into an [Arcane](https://github.com/getarcanea
 
 For rootful Podman systemd and Quadlet management, the manager runs as root in its container, mounts the host system D-Bus socket, and shares the writable `/etc/containers/systemd` directory used for installed Quadlets. Treat manager access as privileged host administration.
 
+The image supports both **rootful and rootless** projects. The manager mounts the rootful Podman socket and, because the image also enables lingering for the `core` user (rootless user manager, `podman.socket`, and a subuid/subgid range running at boot), it mounts the rootless socket too — so Arcane can deploy and manage rootless projects headlessly with no login.
+
 Image: `ghcr.io/bryanconradhart/single-purpose-os-arcane-manager`
 
 ## Install
