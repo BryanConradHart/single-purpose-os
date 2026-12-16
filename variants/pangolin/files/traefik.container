@@ -18,6 +18,7 @@ Volume=./config/traefik/logs:/var/log/traefik
 
 [Service]
 Restart=always
+RestartSec=10s
 
 [Install]
 WantedBy=default.target

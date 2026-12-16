@@ -19,6 +19,7 @@ Volume=./config/letsencrypt:/app/config/letsencrypt:ro
 
 [Service]
 Restart=always
+RestartSec=10s
 
 [Install]
 WantedBy=default.target

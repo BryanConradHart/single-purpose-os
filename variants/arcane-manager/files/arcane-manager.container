@@ -41,8 +41,9 @@ Notify=healthy
 
 [Service]
 Restart=always
+RestartSec=10s
 # Pulling the manager image on first start can exceed systemd's default 90s.
-TimeoutStartSec=900
+TimeoutStartSec=600
 TimeoutStopSec=70
 
 [Install]

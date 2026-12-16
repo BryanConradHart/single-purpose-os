@@ -17,6 +17,7 @@ Volume=./config/:/var/config
 
 [Service]
 Restart=always
+RestartSec=10s
 
 [Install]
 WantedBy=default.target

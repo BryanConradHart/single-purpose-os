@@ -104,7 +104,7 @@
         window.customizerVolumeMounts({
           id: "mounts",
           title: "Volume mounts",
-          description: "Give the container storage it needs: its database, its backups, its projects, or shares for the stacks Arcane manages. Each mount is a named volume on the local disk or backed by an NFS or SMB share (for example a NAS). Remote-backed mounts are emitted as Quadlet <code>.volume</code> files created automatically before the service starts. If a share is offline, Arcane retries every minute; an NFS mount may wait for its server. If storage remains unavailable during an OS update, Greenboot can roll back the update. Add as many mounts as you need.",
+          description: "Give the container storage it needs: its database, its backups, its projects, or shares for the stacks Arcane manages. Each mount is a named volume on the local disk or backed by an NFS or SMB share (for example a NAS). Remote-backed mounts are emitted as Quadlet <code>.volume</code> files created automatically before the service starts. Failed service starts retry after 10 seconds; an NFS mount may wait for its server. If storage remains unavailable during an OS update, Greenboot can roll back the update. Add as many mounts as you need.",
           placeholder: "arcane-data",
           mountPlaceholder: "/srv/storage",
           exportPlaceholder: ":/srv/nfs/share",

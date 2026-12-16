@@ -194,15 +194,30 @@ The agent and manager stay rootful system Quadlets — they keep using the rootf
 
 ### Context
 
-Arcane Manager's installation customizer can add an NFS/SMB-backed Podman volume. The network share may be unavailable when the host boots. Relying on systemd's default start limit can leave the service stopped permanently after a transient share failure. The service must retry, while Greenboot must still report a persistent startup failure: unavailable storage during an update boot may indicate a bad deployment, while ordinary boots have no rollback trigger.
+Arcane Manager's installation customizer can add an NFS/SMB-backed Podman volume. The network share may be unavailable when the host boots. A fast mount failure can trigger several service restarts in quick succession and hit systemd's default start-rate limit. All image-shipped services that restart use a consistent 10-second delay, while preserving their existing restart mode, start-rate limit, and finite startup timeout. Greenboot must still report a persistent startup failure: unavailable storage during an update boot may indicate a bad deployment, while ordinary boots have no rollback trigger.
 
 ### Decision
 
-NFS/SMB volume customizations set `Restart=always`, a one-minute restart delay, and disable the unit's start-rate limit. NFS mounts may wait for their server; other failed starts are retried by systemd. Greenboot uses its normal bounded service check: if the container remains down, the check fails. On update boots this may trigger rollback; on ordinary boots, Greenboot retries and reports failure but cannot roll back without an armed trigger. A missing application image still gets its longer pull deadline. Host-directory customizations only bind the specified path; they do not manage host disk mounts.
+Every restartable service unit sets `RestartSec=10s`; NFS/SMB volume customizations rely on that base-unit policy and do not replace the service's restart mode, start-rate limit, or finite startup timeout. A fast failed start is retried after the delay; a blocked mount remains subject to the unit's startup timeout. NFS mounts may wait for their server. Greenboot uses its normal bounded service check: if the container remains down, the check fails. On update boots this may trigger rollback; on ordinary boots, Greenboot retries and reports failure but cannot roll back without an armed trigger. A missing application image still gets its longer pull deadline. Host-directory customizations only bind the specified path; they do not manage host disk mounts.
 
 ### Rationale
 
-- A delayed retry avoids rapid restart loops, and disabling systemd's start limit is necessary because a network share may remain offline longer than the default retry window.
+- The same delay across restartable services avoids rapid retry loops without disabling systemd's default start-rate limit; a separate start-limit override is unnecessary.
 - A hard NFS mount can wait for a server to return, while SMB and failed NFS starts can be retried by systemd.
 - Network shares are normally available during an OS update; if the new deployment cannot use one, rolling back may restore the working configuration. After an outage, systemd continues retrying the service independently, and Greenboot's finite retries provide a warning without rolling back the unchanged deployment.
 - The customizer does not identify or mount local drives because their device IDs and filesystems are host-specific; those mounts belong in host configuration or an image extension.
+
+## 0012. Allow image pulls to finish during service startup
+
+### Context
+
+Quadlet starts an uncached container image by running Podman, which pulls the image inline. systemd supervises that process and applies its startup timeout without understanding pull progress; its default timeout can terminate a slow but active pull.
+
+### Decision
+
+Every image-backed Quadlet service sets `TimeoutStartSec=600`. User-provided drop-ins may override the timeout for environments that need more or less time.
+
+### Rationale
+
+- Ten minutes accommodates a slow initial registry pull while keeping startup bounded; this matches the existing Greenboot pull deadline.
+- The Arcane Manager and Pangolin units already use this timeout; applying it consistently avoids first-start failures in other variants.

@@ -144,14 +144,6 @@ window.customizerVolumeMounts = function (config) {
       return {
         container,
         files,
-        ...(remote ? {
-          unit: ["StartLimitIntervalSec=0"],
-          service: [
-            "Restart=always",
-            "RestartSec=60s",
-            "TimeoutStartSec=infinity",
-          ],
-        } : {}),
       };
     },
     dests: (v) => {
