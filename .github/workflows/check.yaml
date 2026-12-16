@@ -20,15 +20,15 @@ jobs:
 
       - name: Test tmpfiles creates the linger marker
         run: |
-          root=$(mktemp -d)
+          root=$(sudo mktemp -d)
           for variant in arcane-agent arcane-manager pangolin; do
             grep -Fq 'source: core-linger.conf' \
               "variants/$variant/recipes/recipe.yml"
           done
-          install -D -m 0644 shared/files/core-linger.conf \
+          sudo install -D -m 0644 shared/files/core-linger.conf \
             "$root/usr/lib/tmpfiles.d/single-purpose-os-core-linger.conf"
           sudo systemd-tmpfiles --create --root="$root"
-          test -f "$root/var/lib/systemd/linger/core"
+          sudo test -f "$root/var/lib/systemd/linger/core"
 
   verify-external-storage-retry:
     name: Verify external storage retries safely
