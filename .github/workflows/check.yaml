@@ -42,7 +42,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
 
-      - name: Test greenboot defers while external storage is offline
+      - name: Test greenboot fails when service stays down
         run: bash tests/test-greenboot-external-storage.sh
 
   verify-recipe:

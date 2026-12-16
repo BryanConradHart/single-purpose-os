@@ -11,9 +11,6 @@
 # still being absent from local storage and allow PULL_DEADLINE (default 600s)
 # instead. The healthcheck unit ships a TimeoutStartSec drop-in above
 # RUNNING_DEADLINE + PULL_DEADLINE so slow pulls are not killed mid-flight.
-# A configured external volume may still be offline after a power outage. In
-# that case the service keeps retrying, but its health check must not roll back
-# the OS deployment before the mount or share returns.
 set -uo pipefail
 
 image=${1:?usage: greenboot-check-container IMAGE NAME [POLL]}
@@ -21,20 +18,6 @@ name=${2:?usage: greenboot-check-container IMAGE NAME [POLL]}
 poll=${3:-5}
 running_deadline=${RUNNING_DEADLINE:-60}
 pull_deadline=${PULL_DEADLINE:-600}
-
-service_environment=$(systemctl show --property=Environment --value "${name}.service") || {
-  echo "unable to inspect ${name}.service environment"
-  exit 1
-}
-external_storage=0
-external_mountpoint=
-read -r -a environment_entries <<< "$service_environment"
-for entry in "${environment_entries[@]}"; do
-  case $entry in
-    SINGLE_PURPOSE_OS_EXTERNAL_STORAGE=1) external_storage=1 ;;
-    SINGLE_PURPOSE_OS_EXTERNAL_MOUNTPOINT=*) external_mountpoint=${entry#*=} ;;
-  esac
-done
 
 waiting_for_image=0
 deadline=$running_deadline
@@ -46,12 +29,6 @@ while ! podman ps --filter "name=^${name}$" --format '{{.Names}}' 2>/dev/null | 
     echo "image ${image} not in local storage; waiting for first-boot pull"
   fi
   if (( SECONDS >= deadline )); then
-    if (( external_storage )) && podman image exists "$image" 2>/dev/null; then
-      if [[ -z $external_mountpoint ]] || ! findmnt --mountpoint "$external_mountpoint" >/dev/null 2>&1; then
-        echo "container ${name} is waiting for external storage; systemd will retry it"
-        exit 0
-      fi
-    fi
     echo "container ${name} is not running after ${SECONDS}s"
     exit 1
   fi

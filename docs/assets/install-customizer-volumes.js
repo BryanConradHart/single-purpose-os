@@ -146,7 +146,6 @@ window.customizerVolumeMounts = function (config) {
         ...(remote ? {
           unit: ["StartLimitIntervalSec=0"],
           service: [
-            "Environment=SINGLE_PURPOSE_OS_EXTERNAL_STORAGE=1",
             "Restart=always",
             "RestartSec=60s",
             "TimeoutStartSec=infinity",
