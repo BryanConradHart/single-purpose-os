@@ -12,6 +12,8 @@ modules:
         destination: /etc/profile.d/90-arcane-agent-setup-notice.sh
       - source: arcane-agent.container
         destination: /usr/share/containers/systemd/arcane-agent.container
+      - source: core-rootless.conf
+        destination: /usr/lib/tmpfiles.d/single-purpose-os-core-rootless.conf
       - source: greenboot-check-arcane-agent.sh
         destination: /usr/lib/greenboot/check/required.d/95-purpose-check.sh
 
@@ -28,10 +30,8 @@ modules:
         - podman-auto-update.timer
     user:
       enabled:
-        # core's user manager runs at boot (linger is baked by
-        # arcane-rootless-prepare.sh). podman.socket exposes core's rootless
-        # Podman API, which the agent/manager mount to manage rootless
-        # projects; podman-auto-update.timer restarts rootless units marked
-        # AutoUpdate=registry with no login.
+        # Linger is restored by tmpfiles so core's user manager runs at boot.
+        # Its podman.socket exposes the rootless API to Arcane, and its
+        # auto-update timer restarts marked units without a login.
         - podman.socket
         - podman-auto-update.timer

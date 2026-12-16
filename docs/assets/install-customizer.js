@@ -436,6 +436,7 @@
   };
 
   const assemble = (quiet) => {
+    const unitLines = [];
     const containerLines = [];
     const serviceLines = [];
     const envLines = [];
@@ -514,8 +515,15 @@
         const values = result.values;
         const sub = (line) => line.replace(/\$\{(\w+)\}/g, (_, key) => values[key] !== undefined ? values[key] : `\${${key}}`);
         const built = state.scenario.build(values, state, ctx);
+        for (const line of built.unit || []) {
+          const value = sub(line);
+          if (!unitLines.includes(value)) unitLines.push(value);
+        }
         containerLines.push(...(built.container || []).map(sub));
-        serviceLines.push(...(built.service || []).map(sub));
+        for (const line of built.service || []) {
+          const value = sub(line);
+          if (!serviceLines.includes(value)) serviceLines.push(value);
+        }
         envLines.push(...(built.env || []).map(sub));
         for (const file of built.files || []) {
           addFile({ ...file, content: file.raw ? file.content : file.content.map(sub) });
@@ -572,7 +580,7 @@
     // fields are broken the output is not rendered anyway, and reporting an
     // orphaned fragment on top of the real field errors would be noise.
     const extraFiles = problems.length === 0 ? resolveFiles(fileOrder, fileMap, fragmentMap, problems) : [];
-    return { containerLines, serviceLines, envLines, extraFiles, problems };
+    return { unitLines, containerLines, serviceLines, envLines, extraFiles, problems };
   };
 
   // install.sh lives next to the files it installs (inside the .zip) and is
@@ -897,7 +905,7 @@
     // reader interacts.
     const firstRender = !hasRendered;
     hasRendered = true;
-    const { containerLines, serviceLines, envLines, extraFiles, problems } = assemble(firstRender);
+    const { unitLines, containerLines, serviceLines, envLines, extraFiles, problems } = assemble(firstRender);
     errors.hidden = problems.length === 0 || firstRender;
     errors.textContent = problems.length
       ? "Fix the highlighted fields above to generate your files."
@@ -910,10 +918,11 @@
     // to show yet.
     const ready = !anyScenario || problems.length === 0;
     // The main container drop-in only exists when a scenario contributes
-    // container/service lines; scenarios that ship their own files (e.g.
+    // unit/container/service lines; scenarios that ship their own files (e.g.
     // automatic updates) must not force out an empty 20-custom.conf.
-    const hasDropin = containerLines.length > 0 || serviceLines.length > 0;
+    const hasDropin = unitLines.length > 0 || containerLines.length > 0 || serviceLines.length > 0;
     const dropin = ["# 20-custom.conf"];
+    if (unitLines.length) dropin.push("[Unit]", ...unitLines);
     if (containerLines.length) dropin.push("[Container]", ...containerLines);
     if (serviceLines.length) {
       if (dropin.length) dropin.push("");

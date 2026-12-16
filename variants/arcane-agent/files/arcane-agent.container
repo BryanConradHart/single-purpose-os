@@ -21,7 +21,9 @@ Volume=arcane-agent-data:/app/data
 
 [Service]
 Restart=on-failure
-RestartSec=5s
+RestartSec=10s
+# Allow the initial image pull to finish before systemd times out startup.
+TimeoutStartSec=600
 
 [Install]
 WantedBy=multi-user.target
