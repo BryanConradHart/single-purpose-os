@@ -118,36 +118,15 @@
         {
           id: "projects",
           title: "Projects on a host directory",
-          description: "By default Arcane's projects live in a named volume on the local disk. Point this at a host directory instead (for example a mount that survives reinstall or that you back up yourself) and it replaces that volume. If it is on external storage, set its mount point below: Arcane will not start against the empty underlying directory, and will retry every minute until the mount is present. If the mount remains unavailable during an OS update, Greenboot can roll back the update.",
+          description: "By default Arcane's projects live in a named volume on the local disk. Point this at a host directory instead (for example one that you back up yourself) and it replaces that volume. This customizer does not mount host disks; mount any separate disk on the host before using its path.",
           fields: [
             { key: "path", label: "Host directory for projects", placeholder: "/srv/arcane-projects", pattern: "/[^\\s]*", patternMessage: "Enter an absolute host path." },
-            { key: "mountpoint", label: "External filesystem mount point (optional)", placeholder: "/srv", required: false, pattern: "/[A-Za-z0-9._/-]*", patternMessage: "Use an absolute mount point with letters, numbers, dots, dashes, or slashes.", hint: "Must be this directory or a parent of the host directory above. Leave blank for storage that is always local." },
           ],
-          validate: (v) => {
-            if (!v.mountpoint) return [];
-            const normalize = (path) => path.replace(/\/+$/, "") || "/";
-            const path = normalize(v.path);
-            const mountpoint = normalize(v.mountpoint);
-            const hasDotSegments = (value) => value.split("/").some((part) => part === "." || part === "..");
-            if (mountpoint === "/" || hasDotSegments(path) || hasDotSegments(mountpoint) ||
-                !(path === mountpoint || path.startsWith(`${mountpoint}/`))) {
-              return [{ key: "mountpoint", message: "Choose a non-root mount point equal to or above the host directory, without . or .. path segments." }];
-            }
-            return [];
-          },
           build: (v) => ({
             container: [
               `Volume=${v.path}:/opt/docker`,
               "Environment=ARCANE_PROJECTS_DIRECTORY=/opt/docker",
             ],
-            ...(v.mountpoint ? {
-              unit: ["StartLimitIntervalSec=0"],
-              service: [
-                `ExecStartPre=/usr/bin/findmnt --mountpoint ${v.mountpoint.replace(/\/+$/, "") || "/"}`,
-                "Restart=always",
-                "RestartSec=60s",
-              ],
-            } : {}),
           }),
           dests: () => [{ dest: "/opt/docker", key: "path", replaceable: true }],
         },

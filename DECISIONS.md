@@ -190,20 +190,19 @@ The agent and manager stay rootful system Quadlets — they keep using the rootf
 - Enabling the user `podman.socket` (not just the auto-update timer) is required because Arcane connects to the rootless Podman *API*; the timer alone would not expose the socket.
 - Recording this because the natural assumption is that a rootful agent can only manage rootful projects, and that adding rootless means moving the agent itself to rootless — neither of which is necessary.
 
-## 0011. Fail closed and retry when customized external storage is late
+## 0011. Retry unavailable network-backed Podman volumes
 
 ### Context
 
-Arcane Manager's installation customizer can bind a host directory or add an NFS/SMB-backed Podman volume. An optional filesystem or network share may not be ready when the host boots after a power outage. Starting a host bind mount before its filesystem is mounted can cause Podman to create the missing source directory on the system disk; failing once and relying on systemd's default start limit can also leave the service stopped permanently. The service must retry, but Greenboot must still report a persistent startup failure: storage that is unavailable during an update boot may indicate a bad deployment, while ordinary boots have no rollback trigger.
+Arcane Manager's installation customizer can add an NFS/SMB-backed Podman volume. The network share may be unavailable when the host boots. Relying on systemd's default start limit can leave the service stopped permanently after a transient share failure. The service must retry, while Greenboot must still report a persistent startup failure: unavailable storage during an update boot may indicate a bad deployment, while ordinary boots have no rollback trigger.
 
 ### Decision
 
-For host-directory mounts, the customizer accepts an explicit mount point, verifies that it contains the configured host path, and emits an `ExecStartPre` exact-mountpoint check. It sets `Restart=always`, a one-minute restart delay, and disables the unit's start-rate limit, so an absent mount blocks the container and startup is retried indefinitely without creating the underlying directory. NFS/SMB volume customizations use the same restart policy and allow an NFS mount to wait for its server. Greenboot uses its normal bounded service check: if the container remains down, the check fails regardless of storage configuration. On update boots this may trigger rollback; on ordinary boots, Greenboot retries and reports failure but cannot roll back without an armed trigger. A missing application image still gets its longer pull deadline.
+NFS/SMB volume customizations set `Restart=always`, a one-minute restart delay, and disable the unit's start-rate limit. NFS mounts may wait for their server; other failed starts are retried by systemd. Greenboot uses its normal bounded service check: if the container remains down, the check fails. On update boots this may trigger rollback; on ordinary boots, Greenboot retries and reports failure but cannot roll back without an armed trigger. A missing application image still gets its longer pull deadline. Host-directory customizations only bind the specified path; they do not manage host disk mounts.
 
 ### Rationale
 
-- Checking the exact mount point, rather than only whether the host path exists or is under a mount, avoids treating the root filesystem (or a parent such as `/var`) as the requested external storage.
-- A delayed retry avoids rapid restart loops, and disabling systemd's start limit is necessary because the storage may remain offline longer than the default retry window.
-- A hard NFS mount can wait for a server to return, while SMB and failed NFS starts can be retried by systemd; the service is never allowed to fall back to an unmounted host directory.
-- External storage is normally present during an OS update; if the new deployment cannot use it, rolling back may restore the working configuration. For power-up after an outage, systemd continues retrying the service independently, and Greenboot's finite retries provide a warning without rolling back the unchanged deployment.
-- Recording this because the intuitive fixes—relying on a directory's existence, network-online ordering, or the default restart policy—do not distinguish a mounted external filesystem from its empty local mountpoint or guarantee a retry after a long outage.
+- A delayed retry avoids rapid restart loops, and disabling systemd's start limit is necessary because a network share may remain offline longer than the default retry window.
+- A hard NFS mount can wait for a server to return, while SMB and failed NFS starts can be retried by systemd.
+- Network shares are normally available during an OS update; if the new deployment cannot use one, rolling back may restore the working configuration. After an outage, systemd continues retrying the service independently, and Greenboot's finite retries provide a warning without rolling back the unchanged deployment.
+- The customizer does not identify or mount local drives because their device IDs and filesystems are host-specific; those mounts belong in host configuration or an image extension.
