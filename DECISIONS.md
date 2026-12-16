@@ -194,7 +194,7 @@ The agent and manager stay rootful system Quadlets — they keep using the rootf
 
 ### Context
 
-Arcane Manager's installation customizer can add an NFS/SMB-backed Podman volume. The network share may be unavailable when the host boots. A fast mount failure can trigger several service restarts in quick succession and hit systemd's default start-rate limit. All image-shipped services that restart use a consistent 10-second delay, while preserving their existing restart mode, start-rate limit, and finite startup timeout. Greenboot must still report a persistent startup failure: unavailable storage during an update boot may indicate a bad deployment, while ordinary boots have no rollback trigger.
+The shared installation volume customizer supports NFS/SMB-backed Podman volumes; Arcane Manager currently exposes it, and other variants may use it in the future. A network share may be unavailable when the host boots. A fast mount failure can trigger several service restarts in quick succession and hit systemd's default start-rate limit. All image-shipped services that restart use a consistent 10-second delay, while preserving their existing restart mode, start-rate limit, and finite startup timeout. Greenboot must still report a persistent startup failure: unavailable storage during an update boot may indicate a bad deployment, while ordinary boots have no rollback trigger.
 
 ### Decision
 
@@ -205,7 +205,7 @@ Every restartable service unit sets `RestartSec=10s`; NFS/SMB volume customizati
 - The same delay across restartable services avoids rapid retry loops without disabling systemd's default start-rate limit; a separate start-limit override is unnecessary.
 - A hard NFS mount can wait for a server to return, while SMB and failed NFS starts can be retried by systemd.
 - Network shares are normally available during an OS update; if the new deployment cannot use one, rolling back may restore the working configuration. After an outage, systemd continues retrying the service independently, and Greenboot's finite retries provide a warning without rolling back the unchanged deployment.
-- The customizer does not identify or mount local drives because their device IDs and filesystems are host-specific; those mounts belong in host configuration or an image extension.
+- The customizer does not identify or mount local drives because their device IDs and filesystems are host-specific; those mounts belong in host configuration or an image extension. Keeping remote-volume retry behavior generic lets future variants use the feature without adding variant-specific retry logic.
 
 ## 0012. Allow image pulls to finish during service startup
 
