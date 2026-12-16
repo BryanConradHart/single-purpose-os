@@ -97,7 +97,7 @@ window.customizerVolumeMounts = function (config) {
             `VolumeName=${v.name}`,
             "Driver=local",
             "Type=nfs",
-            `Device=${exportPath}`,
+            `Device=${v.server}${exportPath}`,
             `Options=${v.options || "defaults"}`,
           ],
         });
