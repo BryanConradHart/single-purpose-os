@@ -134,7 +134,7 @@ Everything the generated script runs against the mounted deployment uses host-si
 - Trade-off accepted: because the drop-in lives in `/etc`, a key manually deleted from `authorized_keys` returns at the next boot until the drop-in is also removed; the page copy tells users this.
 - Recording this because "just chroot and run systemctl" is the natural first instinct and would silently regress the auto-update and SSH scenarios.
 
-## 0008. Pangolin runs as rootless user Quadlets with baked-in linger, gated on `/etc/pangolin/config`
+## 0008. Pangolin runs as rootless user Quadlets with boot-time linger, gated on `/etc/pangolin/config`
 
 ### Context
 
@@ -142,11 +142,11 @@ Pangolin's official self-host guide for Podman Quadlets deploys the stack (Pango
 
 ### Decision
 
-The four upstream units ship unmodified under `/usr/share/containers/systemd/users/1000/` (core's Quadlet search path), and every adaptation lives in per-unit `10-image.conf` drop-ins: each gains `ConditionPathExists=/etc/pangolin/config/config.yml` (the gate), absolute `:z`-labeled volume paths replacing the guide's relative ones, and Gerbil's `AddCapability=` reset to `NET_ADMIN` alone. The build bakes `loginctl enable-linger`'s artifact (`/var/lib/systemd/linger/core`) and a subuid/subgid entry for `core`, enables podman's own user `podman-auto-update.timer` via the blue-build `systemd: user: enabled:` module, and sets `net.ipv4.ip_unprivileged_port_start=80` host-wide in `/usr/lib/sysctl.d` (the guide's "option 1" for binding 80/443 rootless). The config tree `/etc/pangolin/config` is created and owned by `core` through a tmpfiles drop-in.
+The four upstream units ship unmodified under `/usr/share/containers/systemd/users/1000/` (core's Quadlet search path), and every adaptation lives in per-unit `10-image.conf` drop-ins: each gains `ConditionPathExists=/etc/pangolin/config/config.yml` (the gate), absolute `:z`-labeled volume paths replacing the guide's relative ones, and Gerbil's `AddCapability=` reset to `NET_ADMIN` alone. A tmpfiles rule recreates `/var/lib/systemd/linger/core` early on every boot, and the image provisions a subuid/subgid range for `core`, enables Podman's user `podman-auto-update.timer` via the blue-build `systemd: user: enabled:` module, and sets `net.ipv4.ip_unprivileged_port_start=80` host-wide in `/usr/lib/sysctl.d` (the guide's "option 1" for binding 80/443 rootless). The config tree `/etc/pangolin/config` is created and owned by `core` through a tmpfiles drop-in.
 
 ### Rationale
 
-- Linger is the only supported way to start `user@1000.service` at boot without a login; once the user manager runs, the Quadlet generator auto-enables the units via their `[Install] WantedBy=default.target`, so no enable step (and no chroot, per 0007) is needed for the stack itself.
+- Linger is the only supported way to start `user@1000.service` at boot without a login; once the user manager runs, the Quadlet generator auto-enables the units via their `[Install] WantedBy=default.target`, so no enable step (and no chroot, per 0007) is needed for the stack itself. The marker is ensured by tmpfiles rather than being written only during image construction: `/var` is persistent host state and an update cannot repair a missing build-time file there.
 - Config under the home directory would be destroyed by a `bootc switch`; `/etc/pangolin/config` follows the same persistence rule as every other variant, at the cost of restating the volume mounts with absolute paths (list keys accumulate across drop-ins, so the drop-in resets `Volume=` first).
 - `SYS_MODULE` is never in the user namespace's bounding set, so Gerbil's upstream capability list can only be trimmed, not kept; the WireGuard kernel module still autoloads host-side when the tunnel is created, so `NET_ADMIN` alone works.
 - The unprivileged-port sysctl must be host-wide: rootless `pasta` binds the published ports in the host network namespace as `core`.
@@ -172,7 +172,7 @@ The image ships only a firewalld *service* definition (`/usr/lib/firewalld/servi
 - Rootless published ports are not blocked by firewalld's own settings (`StrictForwardPorts` does not apply to rootless), and netavark auto-trusts Podman subnets, so the default zone is the only thing that can drop these ports.
 - Recording this because "ship the zone files the image owns" is the intuitive fix and is the one option that can brick remote access.
 
-## 0010. The Arcane variants support rootless projects through baked-in linger, while the agent and manager stay rootful
+## 0010. The Arcane variants support rootless projects through boot-time linger, while the agent and manager stay rootful
 
 ### Context
 
@@ -180,12 +180,30 @@ Arcane Manager and the Arcane Agent manage containers on the host through a moun
 
 ### Decision
 
-The agent and manager stay rootful system Quadlets — they keep using the rootful `podman.socket` for themselves. To add rootless support, the image bakes in the same rootless prerequisites the Pangolin variant uses (see 0008): a `core` home directory, a subuid/subgid range, and `loginctl enable-linger`'s artifact (`/var/lib/systemd/linger/core`), and enables the user `podman.socket` and `podman-auto-update.timer` in `core`'s user manager. The agent and manager each additionally mount `core`'s rootless socket (`/run/user/1000/podman/podman.sock`) and gain `Requires=`/`After=` on `user@1000.service` so the socket exists before they start. Arcane therefore reaches rootful projects through the rootful socket and rootless projects through the mounted rootless socket, with one agent service and one user Podman service.
+The agent and manager stay rootful system Quadlets — they keep using the rootful `podman.socket` for themselves. To add rootless support, the image provisions the same rootless prerequisites the Pangolin variant uses (see 0008): a `core` home directory, a subuid/subgid range, and a tmpfiles rule that ensures `/var/lib/systemd/linger/core` exists before the user manager starts on every boot. It also enables the user `podman.socket` and `podman-auto-update.timer` in `core`'s user manager. The agent and manager each additionally mount `core`'s rootless socket (`/run/user/1000/podman/podman.sock`) and gain `Requires=`/`After=` on `user@1000.service` so the socket exists before they start. Arcane therefore reaches rootful projects through the rootful socket and rootless projects through the mounted rootless socket, with one agent service and one user Podman service.
 
 ### Rationale
 
 - Rootful and rootless Podman are inherently two instances (two UIDs), so "one socket for both" is impossible; the honest model is one service per side, reached through their own socket. Keeping the agent/manager rootful avoids relocating them and avoids making linger a hard requirement for the agent's own startup beyond the user manager it now depends on.
-- Linger is the only supported way to start `user@1000.service` (and therefore the user `podman.socket`) at boot without a login; this is the same mechanism 0008 relies on, so the pattern is already proven in this repo.
+- Linger is the only supported way to start `user@1000.service` (and therefore the user `podman.socket`) at boot without a login; this is the same mechanism 0008 relies on. Recreating the marker from `/usr/lib/tmpfiles.d` is important because `/var` survives image updates and a build-time file there cannot repair a host that lacks it.
 - `Requires=`/`After=` on `user@1000.service` guarantees the rootless socket file exists before the bind mount is resolved at container start; without it a missing source would fail the agent/manager start.
 - Enabling the user `podman.socket` (not just the auto-update timer) is required because Arcane connects to the rootless Podman *API*; the timer alone would not expose the socket.
 - Recording this because the natural assumption is that a rootful agent can only manage rootful projects, and that adding rootless means moving the agent itself to rootless — neither of which is necessary.
+
+## 0011. Fail closed and retry when customized external storage is late
+
+### Context
+
+Arcane Manager's installation customizer can bind a host directory or add an NFS/SMB-backed Podman volume. An optional filesystem or network share may not be ready when the host boots after a power outage. Starting a host bind mount before its filesystem is mounted can cause Podman to create the missing source directory on the system disk; failing once and relying on systemd's default start limit can also leave the service stopped permanently. Greenboot's required service check must not roll the OS back just because this external storage is still offline.
+
+### Decision
+
+For host-directory mounts, the customizer accepts an explicit mount point, verifies that it contains the configured host path, and emits an `ExecStartPre` exact-mountpoint check. It sets `Restart=always`, a one-minute restart delay, and disables the unit's start-rate limit, so an absent mount blocks the container and startup is retried indefinitely without creating the underlying directory. NFS/SMB volume customizations use the same restart policy and allow an NFS mount to wait for its server. The generated systemd service carries non-secret external-storage markers. Greenboot defers its service check when an explicitly configured external-storage service is still not running after the normal deadline; for host paths it first confirms the exact mount is absent. For remote volumes, this deliberately favors recovery over rollback because the generic check cannot distinguish an unavailable share from an application startup failure. A missing application image still fails its pull deadline.
+
+### Rationale
+
+- Checking the exact mount point, rather than only whether the host path exists or is under a mount, avoids treating the root filesystem (or a parent such as `/var`) as the requested external storage.
+- A delayed retry avoids rapid restart loops, and disabling systemd's start limit is necessary because the storage may remain offline longer than the default retry window.
+- A hard NFS mount can wait for a server to return, while SMB and failed NFS starts can be retried by systemd; the service is never allowed to fall back to an unmounted host directory.
+- Greenboot must preserve the same retry behavior across OS updates: an unavailable optional storage dependency is not evidence that the new OS deployment is unhealthy. For a remote volume, deferring rollback can also delay detection of a separate application failure until the service logs are inspected.
+- Recording this because the intuitive fixes—relying on a directory's existence, network-online ordering, or the default restart policy—do not distinguish a mounted external filesystem from its empty local mountpoint or guarantee a retry after a long outage.

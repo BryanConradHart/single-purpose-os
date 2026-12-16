@@ -6,6 +6,45 @@ on:
       - main
 
 jobs:
+  verify-core-linger:
+    name: Verify rootless linger is restored at boot
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout PR branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Test tmpfiles creates the linger marker
+        run: |
+          root=$(mktemp -d)
+          for variant in arcane-agent arcane-manager pangolin; do
+            grep -Fq 'source: core-linger.conf' \
+              "variants/$variant/recipes/recipe.yml"
+          done
+          install -D -m 0644 shared/files/core-linger.conf \
+            "$root/usr/lib/tmpfiles.d/single-purpose-os-core-linger.conf"
+          sudo systemd-tmpfiles --create --root="$root"
+          test -f "$root/var/lib/systemd/linger/core"
+
+  verify-external-storage-retry:
+    name: Verify external storage retries safely
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout PR branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Test greenboot defers while external storage is offline
+        run: bash tests/test-greenboot-external-storage.sh
+
   verify-recipe:
     name: Verify ${{ matrix.variant }} image recipe
     runs-on: ubuntu-latest

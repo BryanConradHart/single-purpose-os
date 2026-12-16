@@ -19,5 +19,6 @@ Requirements, decisions, and rules are each grouped by topic: place a new or edi
 
 ## Writing rules
 
+- Keep READMEs focused on actionable end-user tasks and outcomes. Explain how an image works only when needed to help users extend it; otherwise, avoid implementation mechanisms and don't present ordinary expected behavior (such as starting after reboot or recovering after updates) as a feature. Put implementation requirements and rationale in `SPEC.md` or `DECISIONS.md`.
 - Keep each requirement's length and emphasis proportional to its risk: how likely it is to be ignored, and how bad the consequences are if it is.
 - Keep replies to the user concise.

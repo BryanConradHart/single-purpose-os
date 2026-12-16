@@ -50,6 +50,8 @@ modules:
         destination: /usr/libexec/pangolin-firewall.sh
       - source: 90-pangolin-setup-notice.sh
         destination: /etc/profile.d/90-pangolin-setup-notice.sh
+      - source: core-linger.conf
+        destination: /usr/lib/tmpfiles.d/single-purpose-os-core-linger.conf
       - source: greenboot-check-pangolin.sh
         destination: /usr/lib/greenboot/check/required.d/95-purpose-check.sh
 
@@ -65,6 +67,6 @@ modules:
       enabled:
         # Podman ships this timer for the user manager; it restarts units
         # marked AutoUpdate=registry when an image digest changes. Linger
-        # (baked by pangolin-prepare.sh) makes core's manager run at boot,
+        # (restored by tmpfiles) makes core's manager run at boot,
         # so updates apply with no login.
         - podman-auto-update.timer

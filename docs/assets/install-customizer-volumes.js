@@ -7,7 +7,8 @@
 // needed. Each mount is a named Podman volume on local disk or backed by an
 // NFS or SMB share (for example a NAS). Remote-backed mounts emit Quadlet
 // .volume files, created automatically before the service starts, so no host
-// fstab entry or other post-install step is needed. Only shares whose client
+// fstab entry or other post-install step is needed. Services retry when a
+// remote share is unavailable. Only shares whose client
 // tools are already in the base image are offered: uCore/Fedora CoreOS ships
 // nfs-utils and cifs-utils, and a drop-in cannot install anything else.
 // SMB credentials never go in the .volume file: mount(8) options reach the
@@ -138,7 +139,20 @@ window.customizerVolumeMounts = function (config) {
       } else {
         container.push(`Volume=${v.name}:${v.path}`);
       }
-      return { container, files };
+      const remote = v.backend === "nfs" || v.backend === "smb";
+      return {
+        container,
+        files,
+        ...(remote ? {
+          unit: ["StartLimitIntervalSec=0"],
+          service: [
+            "Environment=SINGLE_PURPOSE_OS_EXTERNAL_STORAGE=1",
+            "Restart=always",
+            "RestartSec=60s",
+            "TimeoutStartSec=infinity",
+          ],
+        } : {}),
+      };
     },
     dests: (v) => {
       const purpose = purposes.find((p) => p.value === v.purpose);
