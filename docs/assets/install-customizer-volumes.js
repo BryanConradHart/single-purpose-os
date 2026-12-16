@@ -132,14 +132,15 @@ window.customizerVolumeMounts = function (config) {
           ],
         });
       }
+      const remote = v.backend === "nfs" || v.backend === "smb";
+      const volumeReference = remote ? `${v.name}.volume` : v.name;
       const purpose = purposes.find((p) => p.value === v.purpose);
       if (purpose) {
-        container.push(...purpose.mount(v.name));
+        container.push(...purpose.mount(volumeReference));
         if (purpose.env) container.push(...purpose.env(v.name));
       } else {
-        container.push(`Volume=${v.name}:${v.path}`);
+        container.push(`Volume=${volumeReference}:${v.path}`);
       }
-      const remote = v.backend === "nfs" || v.backend === "smb";
       return {
         container,
         files,
