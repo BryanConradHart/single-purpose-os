@@ -6,8 +6,8 @@ on:
       - main
 
 jobs:
-  verify-core-linger:
-    name: Verify rootless linger is restored at boot
+  verify-core-rootless:
+    name: Verify rootless prerequisites are restored at boot
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -18,16 +18,18 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
 
-      - name: Test tmpfiles creates the linger marker
+      - name: Test tmpfiles creates core home and linger marker
         run: |
           root=$(sudo mktemp -d)
           for variant in arcane-agent arcane-manager pangolin; do
-            grep -Fq 'source: core-linger.conf' \
+            grep -Fq 'source: core-rootless.conf' \
               "variants/$variant/recipes/recipe.yml"
           done
-          sudo install -D -m 0644 shared/files/core-linger.conf \
-            "$root/usr/lib/tmpfiles.d/single-purpose-os-core-linger.conf"
+          sudo install -D -m 0644 shared/files/core-rootless.conf \
+            "$root/usr/lib/tmpfiles.d/single-purpose-os-core-rootless.conf"
           sudo systemd-tmpfiles --create --root="$root"
+          sudo test -d "$root/var/home/core"
+          sudo test "$(sudo stat -c '%a:%u:%g' "$root/var/home/core")" = "700:1000:1000"
           sudo test -f "$root/var/lib/systemd/linger/core"
 
   verify-external-storage-retry:

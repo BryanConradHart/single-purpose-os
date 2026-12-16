@@ -50,8 +50,8 @@ modules:
         destination: /usr/libexec/pangolin-firewall.sh
       - source: 90-pangolin-setup-notice.sh
         destination: /etc/profile.d/90-pangolin-setup-notice.sh
-      - source: core-linger.conf
-        destination: /usr/lib/tmpfiles.d/single-purpose-os-core-linger.conf
+      - source: core-rootless.conf
+        destination: /usr/lib/tmpfiles.d/single-purpose-os-core-rootless.conf
       - source: greenboot-check-pangolin.sh
         destination: /usr/lib/greenboot/check/required.d/95-purpose-check.sh
 

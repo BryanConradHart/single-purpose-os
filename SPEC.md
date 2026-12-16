@@ -21,7 +21,7 @@ Requirements are grouped by topic; keep closely related requirements together wh
 
 - Enable uCore's rootful `podman-restart.service` in shared configuration so rootful Podman containers with an `always` restart policy restart at boot in every variant.
 - For rootful Quadlet services intended to track registry tags, set `AutoUpdate=registry` and enable `podman-auto-update.timer` in the variant; container image updates are separate from bootc OS updates.
-- For variants that run rootless Quadlets headlessly, ensure the user's linger marker is present before the user manager starts on every boot. Do not rely only on writing it into `/var` during image build, because bootc preserves host `/var` across updates.
+- For variants that run rootless Quadlets headlessly, ensure the user's home directory and linger marker exist before the user manager starts on every boot. Use tmpfiles rules rather than relying only on build-time writes to `/var`, because bootc preserves host `/var` across updates.
 - Prefer deploying application workloads as Podman Quadlet units shipped in the image at `/usr/share/containers/systemd/`.
 - Base each container unit on the upstream application's official Podman installation instructions (for example, Arcane's Podman setup guide) and express them as a Quadlet following `podman-systemd.unit(5)`; keep the unit in sync with upstream changes and link to them from the variant README.
 - systemd should be what starts services. Prefer Quadlet over compose runtimes (docker-compose, podman-compose) and other container lifecycle managers; when Quadlet is a poor fit, podman-compose or docker compose is acceptable (a Quadlet `.compose` unit preferred), started by systemd at boot with its restart policy honored.

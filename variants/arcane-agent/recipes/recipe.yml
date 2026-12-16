@@ -12,8 +12,8 @@ modules:
         destination: /etc/profile.d/90-arcane-agent-setup-notice.sh
       - source: arcane-agent.container
         destination: /usr/share/containers/systemd/arcane-agent.container
-      - source: core-linger.conf
-        destination: /usr/lib/tmpfiles.d/single-purpose-os-core-linger.conf
+      - source: core-rootless.conf
+        destination: /usr/lib/tmpfiles.d/single-purpose-os-core-rootless.conf
       - source: greenboot-check-arcane-agent.sh
         destination: /usr/lib/greenboot/check/required.d/95-purpose-check.sh
 
