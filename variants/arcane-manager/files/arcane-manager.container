@@ -2,8 +2,8 @@
 Description=Arcane Manager
 Documentation=https://getarcane.app/docs/podman/setup
 Wants=network-online.target
-Requires=podman.socket user@5680.service
-After=network-online.target podman.socket user@5680.service
+Requires=rootless-provisioned.service podman.socket user@5680.service
+After=network-online.target rootless-provisioned.service podman.socket user@5680.service
 
 [Container]
 Image=ghcr.io/getarcaneapp/manager:latest

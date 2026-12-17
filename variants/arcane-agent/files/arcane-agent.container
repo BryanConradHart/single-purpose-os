@@ -1,8 +1,8 @@
 [Unit]
 Description=Arcane Agent
 ConditionPathExists=/etc/arcane/agent.env
-Requires=podman.socket user@5680.service
-After=podman.socket user@5680.service
+Requires=rootless-provisioned.service podman.socket user@5680.service
+After=rootless-provisioned.service podman.socket user@5680.service
 
 [Container]
 Image=ghcr.io/getarcaneapp/agent:latest

@@ -1,30 +1,31 @@
 #!/usr/bin/env bash
-# Verify the rootless prerequisite before a rootless-dependent service starts.
+# Verify the rootless prerequisite before the rootless-dependent services start.
 #
-# The rootless Quadlet units and the rootless Podman socket live under the
-# pinned UID 5680 (_spos). systemd-sysusers creates _spos at UID 5680, but if a
-# different account already holds UID 5680 on this machine, sysusers places
-# _spos at another UID instead of adopting the existing account, and the
-# UID-5680 paths would then belong to the wrong user. The reliable signal is
-# the account's actual UID: if _spos is not at 5680 (or does not exist), the
-# rootless stack cannot run correctly, so fail with a clear message instead of
-# starting against a wrong-UID socket.
+# The rootless stack needs BOTH of these to be true:
+#   1. a user exists at the pinned UID 5680 (the Quadlet units, the
+#      /run/user/5680 socket, and the subuid/subgid ranges are keyed by UID), and
+#   2. that user is named _spos (the linger marker is keyed by user name).
+# If either is false the rootless stack cannot run correctly, so this script
+# fails and logs which condition was not met. The rootless-dependent services
+# Requires= this unit, so they do not start when the check fails.
 set -euo pipefail
 
-spos_uid=5680
+rootless_uid=5680
+rootless_user=_spos
 
-# Resolve _spos's actual UID. If the account does not exist, id fails.
-if ! actual_uid=$(id -u _spos 2>/dev/null); then
-  echo "rootless prerequisite missing: the _spos account does not exist." >&2
-  echo "systemd-sysusers should have created it at boot; the rootless stack cannot start." >&2
+# Condition 1: a user exists at the pinned UID.
+if ! getent passwd "$rootless_uid" >/dev/null 2>&1; then
+  echo "rootless prerequisite FAILED: no user exists at uid ${rootless_uid}." >&2
+  echo "  expected: user ${rootless_user} at uid ${rootless_uid}." >&2
+  echo "  systemd-sysusers should have created ${rootless_user} at boot." >&2
   exit 1
 fi
 
-if [[ $actual_uid != "$spos_uid" ]]; then
-  echo "rootless prerequisite conflict: _spos is uid ${actual_uid}, not ${spos_uid}." >&2
-  echo "Another account holds uid ${spos_uid}; sysusers placed _spos elsewhere." >&2
-  echo "The rootless stack (Quadlet units under users/${spos_uid}, /run/user/${spos_uid}) cannot" >&2
-  echo "run correctly. Free uid ${spos_uid} or run the rootless workload as the existing" >&2
-  echo "uid-${spos_uid} account instead." >&2
+# Condition 2: the user at that UID is named _spos.
+holder_name=$(getent passwd "$rootless_uid" | cut -d: -f1)
+if [[ $holder_name != "$rootless_user" ]]; then
+  echo "rootless prerequisite FAILED: uid ${rootless_uid} is held by '${holder_name}', not '${rootless_user}'." >&2
+  echo "  expected: user ${rootless_user} at uid ${rootless_uid}." >&2
+  echo "  another account holds the pinned uid, so the rootless stack cannot run as ${rootless_user}." >&2
   exit 1
 fi
