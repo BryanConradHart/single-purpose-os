@@ -654,8 +654,8 @@
       if (file.after) lines.push(file.after);
       lines.push("");
     }
-    lines.push('echo "Done. Reboot, remove the live environment, then sign in as core"');
-    lines.push('echo "(temporary password core, you choose a new one on first login)."');
+    lines.push('echo "Done. Reboot, remove the live environment, then sign in over SSH"');
+    lines.push('echo "(with the key you added; it works for root)."');
     return lines.join("\n") + "\n";
   };
 
@@ -932,7 +932,7 @@
     const envText = envLines.length ? envLines.join("\n") + "\n" : "";
     const deployDest = (file) => file.dest || `etc/containers/systemd/${file.name}`;
     // Variants whose units are rootless user Quadlets override where the
-    // generated drop-in lands (e.g. etc/containers/systemd/users/1000) and
+    // generated drop-in lands (e.g. etc/containers/systemd/users/5680) and
     // which unit it belongs to; everything else uses the rootful default.
     const dropinDir = spec.dropinDir || "etc/containers/systemd";
     const dropinUnit = spec.dropinUnit || spec.unit;

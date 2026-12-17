@@ -14,8 +14,12 @@ modules:
         destination: /usr/lib/systemd/system/arcane-manager-key.service
       - source: arcane-manager.container
         destination: /usr/share/containers/systemd/arcane-manager.container
-      - source: core-rootless.conf
-        destination: /usr/lib/tmpfiles.d/single-purpose-os-core-rootless.conf
+      - source: spos-rootless.conf
+        destination: /usr/lib/tmpfiles.d/single-purpose-os-spos-rootless.conf
+      - source: rootless-provisioned.sh
+        destination: /usr/libexec/rootless-provisioned.sh
+      - source: rootless-provisioned.service
+        destination: /usr/lib/systemd/system/rootless-provisioned.service
       - source: greenboot-check-arcane-manager.sh
         destination: /usr/lib/greenboot/check/required.d/95-purpose-check.sh
 
@@ -24,6 +28,7 @@ modules:
       - arcane-rootless-prepare.sh
     snippets:
       - chmod 0755 /usr/libexec/arcane-manager-key.sh
+      - chmod 0755 /usr/libexec/rootless-provisioned.sh
       - chmod 0755 /usr/lib/greenboot/check/required.d/95-purpose-check.sh
 
   - type: systemd
@@ -32,9 +37,10 @@ modules:
         - podman.socket
         - podman-auto-update.timer
         - arcane-manager-key.service
+        - rootless-provisioned.service
     user:
       enabled:
-        # Linger is restored by tmpfiles so core's user manager runs at boot.
+        # Linger is restored by tmpfiles so _spos's user manager runs at boot.
         # Its podman.socket exposes the rootless API to Arcane, and its
         # auto-update timer restarts marked units without a login.
         - podman.socket

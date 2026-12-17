@@ -1,0 +1,15 @@
+[Unit]
+Description=Verify the rootless _spos account is provisioned at uid 5680
+# Early diagnostic signal for a uid-5680 collision. Enforcement comes from the
+# consumers: the Arcane Quadlets Require/After user@5680.service, and the
+# greenboot purpose checks roll back a host where the rootless stack cannot
+# run. This unit just fails early with a clear journal message.
+After=systemd-tmpfiles-setup.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/rootless-provisioned.sh
+
+[Install]
+WantedBy=multi-user.target

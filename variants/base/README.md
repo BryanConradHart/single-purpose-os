@@ -1,6 +1,6 @@
 # Single-Purpose OS (Base)
 
-The minimal platform image: uCore plus the single-purpose-os conventions — the `core` login account, rootful Podman with restart-at-boot, and the cosign trust policy for this family's images. There is little reason to run this image directly; it exists as the common starting point that the [strix-halo-server](https://github.com/BryanConradHart/strix-halo-server) variants and your own images build on.
+The minimal platform image: uCore plus the single-purpose-os conventions — the `_spos` service account (provisioned at boot via systemd-sysusers), rootful Podman with restart-at-boot, and the cosign trust policy for this family's images. There is little reason to run this image directly; it exists as the common starting point that the [strix-halo-server](https://github.com/BryanConradHart/strix-halo-server) variants and your own images build on.
 
 Image: `ghcr.io/bryanconradhart/single-purpose-os-base`
 

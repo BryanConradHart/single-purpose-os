@@ -46,20 +46,20 @@
   <script>
     // The three config files are the ones the Pangolin Quadlets guide ships
     // (mirroring fosrl/pangolin install/config), with the marked placeholders
-    // replaced by your values. The stack runs rootless as `core`, so every
-    // generated file under /etc/pangolin/config is chowned to uid 1000 after
+    // replaced by your values. The stack runs rootless as `_spos`, so every
+    // generated file under /etc/pangolin/config is chowned to uid 5680 after
     // install (the units mount that tree and the containers write into it).
-    const chownFresh = 'sudo chown -R 1000:1000 "$DEPLOY/etc/pangolin/config"';
-    const chownLive = "sudo chown -R core:core /etc/pangolin/config";
+    const chownFresh = 'sudo chown -R 5680:5680 "$DEPLOY/etc/pangolin/config"';
+    const chownLive = "sudo chown -R 5680:5680 /etc/pangolin/config";
 
     window.CUSTOMIZER_SPEC = {
       title: "Pangolin installation customizer",
       unit: "pangolin",
       image: "ghcr.io/bryanconradhart/single-purpose-os-pangolin",
       bundleName: "pangolin-custom.zip",
-      // The shipped units are rootless user Quadlets for uid 1000, so the
+      // The shipped units are rootless user Quadlets for uid 5680, so the
       // generated drop-in must land in the user-unit tree, not the rootful one.
-      dropinDir: "etc/containers/systemd/users/1000",
+      dropinDir: "etc/containers/systemd/users/5680",
       intro: "Build Pangolin's machine configuration. The three required values produce <code>config.yml</code> and the two Traefik files the stack needs to start; the toggles below add optional pieces to them. <strong>The stack stays stopped until this configuration exists</strong>, so supply it (here or by hand) before Pangolin runs. After the machine is up, read the one-time setup token from the Pangolin logs and finish the first-admin setup in the browser.",
       scenarios: [
         {
@@ -280,7 +280,7 @@
               return {
                 files: [{
                   name: "gerbil-20-no-tunnel.conf",
-                  dest: "etc/containers/systemd/users/1000/gerbil.container.d/20-no-tunnel.conf",
+                  dest: "etc/containers/systemd/users/5680/gerbil.container.d/20-no-tunnel.conf",
                   mode: "0644",
                   content: ["[Unit]", "# Added by the Pangolin installation customizer: tunneling is off.", "# This path can never exist, so the condition always fails and systemd", "# skips the unit (the pod still starts pangolin and traefik).", "ConditionPathExists=/this/host/uses/no/tunnel"],
                 }],

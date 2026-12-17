@@ -39,20 +39,41 @@ Bare-metal installation is documented as booting live media and running `bootc i
 - A live Fedora desktop plus one command covers every variant with no per-variant installer artifacts.
 - `bootc-image-builder` remains available to users who need machine images (cloud, qcow2); we simply don't publish or maintain those artifacts.
 
-## 0003. Temporary `core` password, SSH key shared to `core` at first boot
+## 0003. No default login account; root is the only login, `_spos` is a service account
 
 ### Context
 
-Fedora bootc base images ship no default credentials: root exists with no password, and access is expected via injected SSH keys. Our audience installs homelab servers interactively and needs a console login out of the box. `bootc install --root-ssh-authorized-keys` can only write root's `authorized_keys` (it runs before any user exists).
+Fedora bootc base images ship no default credentials: root exists with no password, and access is expected via injected SSH keys. Earlier images provisioned a `core` login account with a temporary password so an interactive installer had a console login out of the box. That account is gone (see decision 0013): the images no longer create a human login account at all.
 
 ### Decision
 
-Images provision a `core` user (wheel/sudo) with the temporary password `core` and `chage -d 0`, forcing a password change at first login. A first-boot service copies root's `authorized_keys` to `core` (only when `core` has none), so a headless install key works for `core` as well as root.
+The images ship no default login account and no default password. Root is the only login account, reached with the SSH key supplied at install (`bootc install --root-ssh-authorized-keys` or the customizer's SSH-keys scenario). The `_spos` account is a nologin service account for the rootless workload, not a login (decision 0013); debug it with `sudo runuser -u _spos -- ...`.
 
 ### Rationale
 
-- A console password is the simplest usable first login for interactive bare-metal installs; forced rotation means the well-known default is never a standing credential.
-- Copying the installer key to `core` keeps headless installs working for the account that owns the home directory, without inventing a new key-provisioning mechanism.
+- A dedicated default login account with a well-known temporary password is a standing credential and a liability; requiring the installer to supply an SSH key (which the paved path already does) is cleaner and matches how headless servers are actually accessed.
+- The rootless workload does not need a login account; it needs a UID with a home directory and linger, which `_spos` provides without being loggable-in.
+- The SSH-keys customizer scenario still writes root's `authorized_keys`; the old "copy the key to the login account" step is no longer needed because there is no second login account.
+
+## 0013. Provision `_spos` with systemd-sysusers at boot, not build-time `useradd`
+
+### Context
+
+The rootless Arcane and Pangolin support needs a user account: the rootless Quadlet units live under a per-UID search path, the rootless Podman socket lives under `/run/user/<uid>`, and the home directory and linger marker are per-user. Earlier images created a `core` login account at image build time with a `provision-user.sh` script that ran `useradd` inside the container build, writing the account into the image's `/etc/passwd`, `/etc/group`, and `/etc/shadow`. But `bootc switch` does not create that account on an existing system: on initial install the image's `/etc/passwd` is applied, while on a subsequent `bootc switch`/update a locally-modified `/etc/passwd` sends image user changes to `/usr/etc/passwd`, where they never take effect (bootc "system drift"). A system switched from a distro with no matching user would have no account, leaving the rootless pieces referencing a nonexistent user. A server is also not guaranteed to have any regular user at all.
+
+### Decision
+
+The images provision a dedicated `_spos` service account per-machine at boot with a `systemd-sysusers` drop-in (`/usr/lib/sysusers.d/single-purpose-os-spos.conf`), pinned to a fixed UID/GID of 5680, with a `video` group membership and a nologin shell. The build-time `provision-user.sh` and the `core` login account are removed. The home directory and linger marker are created by tmpfiles (owned by numeric UID/GID 5680), the subordinate ID ranges are keyed by numeric UID 5680, and the rootless paths (Quadlet `users/5680`, `/run/user/5680`) use that UID — so no runtime piece depends on the account name resolving.
+
+### Rationale
+
+- This is the pattern bootc's own users-and-groups guidance recommends for exactly this situation: use `systemd-sysusers` instead of allocating a user at build time. sysusers runs client-side at every boot and reconciles `/etc/passwd` against the declaration, so it works regardless of what the target system's `/etc/passwd` already contains — no dependence on the image's `/etc` being applied, which sidesteps the drift problem entirely.
+- The account is a dedicated service account, not a human login: the underscore prefix follows the sysusers convention for service accounts (unlikely to clash with administrator-created users), and the nologin shell means it cannot be logged into. Debugging is done as root with `sudo runuser -u _spos -- ...`, which needs no login.
+- The UID/GID is pinned to 5680 — a fixed, arbitrary value well above the system range (100-999) and below `UID_MAX`, chosen to be unlikely to collide with an existing account. Pinning keeps the rootless Quadlet search path (`/usr/share/containers/systemd/users/5680`), the runtime directory (`/run/user/5680`), and the tmpfiles rules stable; sysusers allocates dynamically unless given an explicit ID. A high, arbitrary UID was chosen over the conventional 1000 specifically to *avoid* colliding with (and having to adopt or modify) an existing human account: the default path creates our own clean account rather than touching someone else's.
+- Conflict handling: if a different account already holds UID 5680, sysusers will not create `_spos` on a taken UID (it places `_spos` elsewhere or skips), and the rootless stack would then reference the wrong UID. A boot-time guard (`rootless-provisioned.service`) checks that `_spos` is actually at UID 5680 and fails with a clear journal message if not, giving an early, diagnosable signal; the greenboot purpose check is the enforcement backstop that rolls back a host where the rootless stack cannot run. (Making the UID admin-selectable — so an admin can deliberately reuse an existing user — is a possible future extension; the UID is declared in one place, `spos-sysusers.conf`, to keep that change localized.)
+- Keeping the change declarative and image-managed (a drop-in under `/usr/lib`) matches the repo's existing tmpfiles/udev-rule patterns and is lifecycle-bound: switching away from the image removes the drop-in.
+- Resolving the account by numeric UID (5680) rather than by name in the subuid/subgid ranges, tmpfiles ownership, and the rootless paths means nothing breaks if the account name resolves differently.
+- The account is provisioned by every variant (shared module), because it is the shared rootless service account; linger remains a per-variant decision, enabled only by variants that run a rootless service headlessly (Pangolin, Arcane), not by the base.
 
 ## 0004. greenboot-rs health checks with automatic rollback; registry reachability is warn-only
 
@@ -142,15 +163,15 @@ Pangolin's official self-host guide for Podman Quadlets deploys the stack (Pango
 
 ### Decision
 
-The four upstream units ship unmodified under `/usr/share/containers/systemd/users/1000/` (core's Quadlet search path), and every adaptation lives in per-unit `10-image.conf` drop-ins: each gains `ConditionPathExists=/etc/pangolin/config/config.yml` (the gate), absolute `:z`-labeled volume paths replacing the guide's relative ones, and Gerbil's `AddCapability=` reset to `NET_ADMIN` alone. A shared tmpfiles rule creates `/var/home/core` and recreates `/var/lib/systemd/linger/core` early on every boot. The image provisions a subuid/subgid range for `core`, enables Podman's user `podman-auto-update.timer` via the blue-build `systemd: user: enabled:` module, and sets `net.ipv4.ip_unprivileged_port_start=80` host-wide in `/usr/lib/sysctl.d` (the guide's "option 1" for binding 80/443 rootless). The config tree `/etc/pangolin/config` is created and owned by `core` through a tmpfiles drop-in.
+The four upstream units ship unmodified under `/usr/share/containers/systemd/users/5680/` (_spos's Quadlet search path), and every adaptation lives in per-unit `10-image.conf` drop-ins: each gains `ConditionPathExists=/etc/pangolin/config/config.yml` (the gate), absolute `:z`-labeled volume paths replacing the guide's relative ones, and Gerbil's `AddCapability=` reset to `NET_ADMIN` alone. A shared tmpfiles rule creates `/var/home/_spos` and recreates `/var/lib/systemd/linger/_spos` early on every boot. The image provisions a subuid/subgid range for _spos's pinned UID (5680), enables Podman's user `podman-auto-update.timer` via the blue-build `systemd: user: enabled:` module, and sets `net.ipv4.ip_unprivileged_port_start=80` host-wide in `/usr/lib/sysctl.d` (the guide's "option 1" for binding 80/443 rootless). The config tree `/etc/pangolin/config` is created and owned by UID 5680 through a tmpfiles drop-in. The `_spos` account itself is provisioned at boot by the shared sysusers drop-in (decision 0013).
 
 ### Rationale
 
-- Linger is the only supported way to start `user@1000.service` at boot without a login; once the user manager runs, the Quadlet generator auto-enables the units via their `[Install] WantedBy=default.target`, so no enable step (and no chroot, per 0007) is needed for the stack itself. The home directory and linger marker are ensured by tmpfiles rather than only during image construction: `/var` is persistent host state and an update cannot repair a missing build-time file there.
-- Subordinate UID/GID ranges are account database entries, not filesystem objects for tmpfiles to create; systemd-sysusers does not manage these ranges. The build-time script adds them only when absent, preserving any existing mappings in the image.
+- Linger is the only supported way to start `user@5680.service` at boot without a login; once the user manager runs, the Quadlet generator auto-enables the units via their `[Install] WantedBy=default.target`, so no enable step (and no chroot, per 0007) is needed for the stack itself. The home directory and linger marker are ensured by tmpfiles rather than only during image construction: `/var` is persistent host state and an update cannot repair a missing build-time file there.
+- Subordinate UID/GID ranges are account database entries, not filesystem objects for tmpfiles to create; systemd-sysusers does not manage these ranges. The build-time script adds them only when absent, keyed by _spos's pinned UID (5680) rather than the account name, preserving any existing mappings in the image.
 - Config under the home directory would be destroyed by a `bootc switch`; `/etc/pangolin/config` follows the same persistence rule as every other variant, at the cost of restating the volume mounts with absolute paths (list keys accumulate across drop-ins, so the drop-in resets `Volume=` first).
 - `SYS_MODULE` is never in the user namespace's bounding set, so Gerbil's upstream capability list can only be trimmed, not kept; the WireGuard kernel module still autoloads host-side when the tunnel is created, so `NET_ADMIN` alone works.
-- The unprivileged-port sysctl must be host-wide: rootless `pasta` binds the published ports in the host network namespace as `core`.
+- The unprivileged-port sysctl must be host-wide: rootless `pasta` binds the published ports in the host network namespace as `_spos`.
 - Every unit is gated on the gate file because an unconfigured Pangolin crash-loops (it refuses to start without `config.yml`), and a crash-looping purpose service fails greenboot and trips rollback; a conditioned skip is the honest "not configured yet" state, same as the other variants.
 - Recording this because the natural reading of "reuse upstream" is "copy the guide's layout", which would put secrets in the home dir and leave the stack dead until someone logs in.
 
@@ -177,17 +198,17 @@ The image ships only a firewalld *service* definition (`/usr/lib/firewalld/servi
 
 ### Context
 
-Arcane Manager and the Arcane Agent manage containers on the host through a mounted Podman socket. As shipped, both ran as system Quadlets against the rootful `podman.socket` only, so Arcane could manage rootful projects but had no way to reach a rootless Podman: a headless host has no logged-in user, so `core`'s user manager (and its `podman.socket`) never started, and rootless projects could not run at all.
+Arcane Manager and the Arcane Agent manage containers on the host through a mounted Podman socket. As shipped, both ran as system Quadlets against the rootful `podman.socket` only, so Arcane could manage rootful projects but had no way to reach a rootless Podman: a headless host has no logged-in user, so the rootless user manager's (and its `podman.socket`) never started, and rootless projects could not run at all.
 
 ### Decision
 
-The agent and manager stay rootful system Quadlets — they keep using the rootful `podman.socket` for themselves. To add rootless support, the image provisions the same rootless prerequisites the Pangolin variant uses (see 0008): a `core` home directory and linger marker created by tmpfiles, plus a subuid/subgid range added at build time. It also enables the user `podman.socket` and `podman-auto-update.timer` in `core`'s user manager. The agent and manager each additionally mount `core`'s rootless socket (`/run/user/1000/podman/podman.sock`) and gain `Requires=`/`After=` on `user@1000.service` so the socket exists before they start. Arcane therefore reaches rootful projects through the rootful socket and rootless projects through the mounted rootless socket, with one agent service and one user Podman service.
+The agent and manager stay rootful system Quadlets — they keep using the rootful `podman.socket` for themselves. To add rootless support, the image provisions the same rootless prerequisites the Pangolin variant uses (see 0008): a `_spos` home directory and linger marker created by tmpfiles, plus a subuid/subgid range added at build time keyed by _spos's pinned UID (5680). It also enables the user `podman.socket` and `podman-auto-update.timer` in `_spos`'s user manager. The agent and manager each additionally mount `_spos`'s rootless socket (`/run/user/5680/podman/podman.sock`) and gain `Requires=`/`After=` on `user@5680.service` so the socket exists before they start. Arcane therefore reaches rootful projects through the rootful socket and rootless projects through the mounted rootless socket, with one agent service and one user Podman service. The `_spos` account itself is provisioned at boot by the shared sysusers drop-in (decision 0013).
 
 ### Rationale
 
 - Rootful and rootless Podman are inherently two instances (two UIDs), so "one socket for both" is impossible; the honest model is one service per side, reached through their own socket. Keeping the agent/manager rootful avoids relocating them and avoids making linger a hard requirement for the agent's own startup beyond the user manager it now depends on.
-- Linger is the only supported way to start `user@1000.service` (and therefore the user `podman.socket`) at boot without a login; this is the same mechanism 0008 relies on. Recreating the home directory and marker from `/usr/lib/tmpfiles.d` is important because `/var` survives image updates and build-time files there cannot repair a host that lacks them.
-- `Requires=`/`After=` on `user@1000.service` guarantees the rootless socket file exists before the bind mount is resolved at container start; without it a missing source would fail the agent/manager start.
+- Linger is the only supported way to start `user@5680.service` (and therefore the user `podman.socket`) at boot without a login; this is the same mechanism 0008 relies on. Recreating the home directory and marker from `/usr/lib/tmpfiles.d` is important because `/var` survives image updates and build-time files there cannot repair a host that lacks them.
+- `Requires=`/`After=` on `user@5680.service` guarantees the rootless socket file exists before the bind mount is resolved at container start; without it a missing source would fail the agent/manager start.
 - Enabling the user `podman.socket` (not just the auto-update timer) is required because Arcane connects to the rootless Podman *API*; the timer alone would not expose the socket.
 - Recording this because the natural assumption is that a rootful agent can only manage rootful projects, and that adding rootless means moving the agent itself to rootless — neither of which is necessary.
 
