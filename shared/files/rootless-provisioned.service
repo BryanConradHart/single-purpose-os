@@ -1,0 +1,15 @@
+[Unit]
+Description=Verify the _spos rootless user exists at uid 5680
+# Checks that the user _spos exists AND is at the pinned rootless UID 5680, and
+# fails if either is not true. The rootless-dependent services Requires=/After=
+# this unit, so they do not start when the check fails. Runs after tmpfiles has
+# set up the home/linger so the check sees the post-tmpfiles state.
+After=systemd-tmpfiles-setup.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/rootless-provisioned.sh
+
+[Install]
+WantedBy=multi-user.target

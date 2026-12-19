@@ -66,7 +66,7 @@
       // the list (the engine does this when a purpose/scenario sets `baked`).
       bakedVolumes: [
         "/run/podman/podman.sock:/var/run/docker.sock",
-        "/run/user/1000/podman/podman.sock:/var/run/podman-rootless.sock",
+        "/run/user/5680/podman/podman.sock:/var/run/podman-rootless.sock",
         "/run/dbus/system_bus_socket:/run/dbus/system_bus_socket",
         "/etc/containers/systemd:/etc/containers/systemd:rw",
         "arcane-manager-data:/app/data",
@@ -76,7 +76,7 @@
       // /app/data and /opt/docker are replaceable through their own scenarios.
       reservedDests: [
         { dest: "/var/run/docker.sock", reason: "It is the host Podman socket Arcane manages through." },
-        { dest: "/var/run/podman-rootless.sock", reason: "It is the core user's rootless Podman socket Arcane manages rootless projects through." },
+        { dest: "/var/run/podman-rootless.sock", reason: "It is the _spos account's rootless Podman socket Arcane manages rootless projects through." },
         { dest: "/run/dbus/system_bus_socket", reason: "It is the host D-Bus socket Arcane needs." },
         { dest: "/etc/containers/systemd", reason: "Arcane manages Quadlet units through it." },
       ],

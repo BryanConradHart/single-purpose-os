@@ -1,5 +1,5 @@
 [Unit]
-Description=Authorize the installer SSH key for the core user
+Description=Authorize the installer SSH key for the _spos account
 After=local-fs.target
 
 [Service]

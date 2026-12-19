@@ -39,7 +39,7 @@ sudo podman run --rm --privileged --pid=host \
   bootc install to-disk --wipe --generic-image /dev/REPLACE_WITH_TARGET_DISK
 ```
 
-After a fresh install, reboot, remove the live environment, and sign in as `core` with the temporary password `core`; you choose a new password at first login. Place the customization files from the variant's customizer in `/etc` (the customizer names the exact paths), then restart the variant's service. On a bootc system `/etc` survives a switch, so the files may be placed before or after rebooting.
+After a fresh install, reboot and remove the live environment. Sign in over SSH as `root` with the key you added during the install. The images ship no other login account and no default password; the `_spos` account is a nologin service account for the rootless workload, not a login (debug it with `sudo runuser -u _spos -- ...`). Place the customization files from the variant's customizer in `/etc` (the customizer names the exact paths), then restart the variant's service. On a bootc system `/etc` survives a switch, so the files may be placed before or after rebooting.
 
 ### Installing on a VPS
 

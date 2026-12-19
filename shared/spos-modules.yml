@@ -18,6 +18,8 @@ modules:
         destination: /etc/containers/registries.d/single-purpose-os.yaml
       - source: single-purpose-os-cosign.pub
         destination: /usr/share/pki/containers/single-purpose-os.pub
+      - source: spos-sysusers.conf
+        destination: /usr/lib/sysusers.d/single-purpose-os-spos.conf
       - source: spos-ssh-keys.sh
         destination: /usr/libexec/spos-ssh-keys.sh
       - source: spos-ssh-keys.service
@@ -39,8 +41,6 @@ modules:
         - spos-ssh-keys.service
 
   - type: script
-    scripts:
-      - provision-user.sh
     snippets:
       - chmod 0755 /usr/libexec/spos-ssh-keys.sh
       - chmod 0755 /usr/libexec/greenboot-check-container

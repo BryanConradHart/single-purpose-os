@@ -6,7 +6,7 @@ on:
       - main
 
 jobs:
-  verify-core-rootless:
+  verify-spos-rootless:
     name: Verify rootless prerequisites are restored at boot
     runs-on: ubuntu-latest
     permissions:
@@ -18,19 +18,30 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
 
-      - name: Test tmpfiles creates core home and linger marker
+      - name: Test sysusers and tmpfiles create _spos home and linger marker
         run: |
           root=$(sudo mktemp -d)
           for variant in arcane-agent arcane-manager pangolin; do
-            grep -Fq 'source: core-rootless.conf' \
+            grep -Fq 'source: spos-rootless.conf' \
               "variants/$variant/recipes/recipe.yml"
           done
-          sudo install -D -m 0644 shared/files/core-rootless.conf \
-            "$root/usr/lib/tmpfiles.d/single-purpose-os-core-rootless.conf"
+          # The shared module ships the sysusers drop-in that pins _spos to uid
+          # 5680 per-machine at boot (no build-time useradd).
+          grep -Fq 'source: spos-sysusers.conf' shared/spos-modules.yml
+          grep -Fq 'u _spos 5680' shared/files/spos-sysusers.conf
+          sudo install -D -m 0644 shared/files/spos-rootless.conf \
+            "$root/usr/lib/tmpfiles.d/single-purpose-os-spos-rootless.conf"
           sudo systemd-tmpfiles --create --root="$root"
-          sudo test -d "$root/var/home/core"
-          sudo test "$(sudo stat -c '%a:%u:%g' "$root/var/home/core")" = "700:1000:1000"
-          sudo test -f "$root/var/lib/systemd/linger/core"
+          sudo test -d "$root/var/home/_spos"
+          sudo test "$(sudo stat -c '%a:%u:%g' "$root/var/home/_spos")" = "700:5680:5680"
+          sudo test -f "$root/var/lib/systemd/linger/_spos"
+          # systemd-sysusers must accept the drop-in and create the account.
+          sudo install -D -m 0644 shared/files/spos-sysusers.conf \
+            "$root/usr/lib/sysusers.d/single-purpose-os-spos.conf"
+          sudo systemd-sysusers --root="$root"
+          sudo grep -q '^_spos:' "$root/etc/passwd"
+          sudo test "$(sudo grep '^_spos:' "$root/etc/passwd" | cut -d: -f3)" = "5680"
+          sudo test "$(sudo grep '^_spos:' "$root/etc/passwd" | cut -d: -f4)" = "5680"
 
   verify-external-storage-retry:
     name: Verify external storage retries safely

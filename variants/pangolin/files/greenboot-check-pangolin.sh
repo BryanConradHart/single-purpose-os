@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Required check: the pangolin container reaches running state after a
-# fresh deployment. The stack is rootless (user core, uid 1000), so this
-# queries core's Podman service instead of the root one.
+# fresh deployment. The stack is rootless (user _spos, uid 5680), so this
+# queries _spos's Podman service instead of the root one.
 #
 # Deadline logic mirrors /usr/libexec/greenboot-check-container: the normal
 # case is a cached image and a start within seconds, but the first boot after
@@ -17,11 +17,11 @@ poll=5
 running_deadline=${RUNNING_DEADLINE:-120}
 pull_deadline=${PULL_DEADLINE:-600}
 
-# Query core's Podman directly (no API socket needed). The environment
-# variables are all rootless podman requires; linger guarantees core's user
+# Query _spos's Podman directly (no API socket needed). The environment
+# variables are all rootless podman requires; linger guarantees _spos's user
 # manager (and therefore the units) starts at boot.
-as_core() {
-  runuser -u core -- env HOME=/var/home/core XDG_RUNTIME_DIR=/run/user/1000 "$@"
+as_spos() {
+  runuser -u _spos -- env HOME=/var/home/_spos XDG_RUNTIME_DIR=/run/user/5680 "$@"
 }
 
 waiting_for_image=0
@@ -31,11 +31,11 @@ deadline=$running_deadline
 # as its infra container starts, which says nothing about the purpose
 # containers. `podman run --pod` pulls the image before creating the
 # container, so a missing container also drives the pull-detection below.
-while ! as_core podman ps --filter "name=^pangolin$" --format '{{.Names}}' 2>/dev/null | grep -qx pangolin; do
-  if (( ! waiting_for_image )) && ! as_core podman image exists docker.io/fosrl/pangolin:latest 2>/dev/null; then
+while ! as_spos podman ps --filter "name=^pangolin$" --format '{{.Names}}' 2>/dev/null | grep -qx pangolin; do
+  if (( ! waiting_for_image )) && ! as_spos podman image exists docker.io/fosrl/pangolin:latest 2>/dev/null; then
     waiting_for_image=1
     deadline=$(( SECONDS + pull_deadline ))
-    echo "pangolin image not in core's storage; waiting for first-boot pull"
+    echo "pangolin image not in _spos's storage; waiting for first-boot pull"
   fi
   if (( SECONDS >= deadline )); then
     echo "container pangolin is not running after ${SECONDS}s"

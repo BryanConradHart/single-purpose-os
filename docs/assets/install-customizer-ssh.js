@@ -8,9 +8,8 @@
 // writes (that flag is silently broken on composefs images upstream, so we
 // write the same drop-in ourselves). systemd-tmpfiles creates the
 // correctly labeled authorized_keys at first boot, which avoids any
-// offline SELinux relabeling in install.sh. The image's first-boot service
-// copies root's authorized_keys to the `core` user when core has none, so
-// the keys authorize both accounts.
+// offline SELinux relabeling in install.sh. Root is the only login account;
+// the keys authorize root.
 //
 // The widget is a list of key cards: paste key lines and/or drop or pick
 // .pub files to add keys; each key gets a card with a Remove button.
@@ -40,7 +39,7 @@ window.customizerSshKeys = function (config) {
     id: config.id || "ssh-keys",
     title: config.title || "SSH keys for headless login",
     description: config.description ||
-      "Authorize your SSH public key(s) before first boot, so you can sign in over SSH without the console. Paste key lines and/or drop or choose <code>.pub</code> files; each becomes a card you can remove. The keys land in root's <code>authorized_keys</code> at first boot, and first boot copies them to the <code>core</code> user, so they work for either account. Later, delete the <code>root-ssh.conf</code> drop-in (and <code>authorized_keys</code>) on the machine to retire these keys for good.",
+      "Authorize your SSH public key(s) before first boot, so you can sign in over SSH without the console. Paste key lines and/or drop or choose <code>.pub</code> files; each becomes a card you can remove. The keys land in root's <code>authorized_keys</code> at first boot, so they authorize root. Later, delete the <code>root-ssh.conf</code> drop-in (and <code>authorized_keys</code>) on the machine to retire these keys for good.",
     fields: [
       {
         key: "keys",

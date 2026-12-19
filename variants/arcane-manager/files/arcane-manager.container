@@ -2,8 +2,8 @@
 Description=Arcane Manager
 Documentation=https://getarcane.app/docs/podman/setup
 Wants=network-online.target
-Requires=podman.socket user@1000.service
-After=network-online.target podman.socket user@1000.service
+Requires=rootless-provisioned.service podman.socket user@5680.service
+After=network-online.target rootless-provisioned.service podman.socket user@5680.service
 
 [Container]
 Image=ghcr.io/getarcaneapp/manager:latest
@@ -18,7 +18,7 @@ PublishPort=3552:3552
 SecurityLabelDisable=true
 PodmanArgs=--cgroupns=host
 Volume=/run/podman/podman.sock:/var/run/docker.sock
-Volume=/run/user/1000/podman/podman.sock:/var/run/podman-rootless.sock
+Volume=/run/user/5680/podman/podman.sock:/var/run/podman-rootless.sock
 Volume=/run/dbus/system_bus_socket:/run/dbus/system_bus_socket
 Volume=/etc/containers/systemd:/etc/containers/systemd:rw
 Volume=arcane-manager-data:/app/data

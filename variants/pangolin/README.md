@@ -26,7 +26,7 @@ Pangolin reads its settings from YAML files under `/etc/pangolin/config`, which 
 
 The [installation customizer](https://bryanconradhart.github.io/single-purpose-os/install/pangolin.html) writes all three from a few questions (domains and a generated server secret, plus optional toggles for your Let's Encrypt email, SMTP, and resource limits). Until that config is in place the machine stays idle instead of starting Pangolin, so an unconfigured host is safe to leave plugged in.
 
-To customize beyond the customizer's scenarios, write drop-ins by hand following the [customization guide](../../README.md#customizing-services-with-quadlet-drop-ins). Put your own drop-ins in `/etc/containers/systemd/users/1000/` (e.g. `services.pod.d/20-custom.conf` to republish the pod's ports). Never copy the whole shipped unit into `/etc` to edit it: the copy blocks all future updates to the service.
+To customize beyond the customizer's scenarios, write drop-ins by hand following the [customization guide](../../README.md#customizing-services-with-quadlet-drop-ins). Put your own drop-ins in `/etc/containers/systemd/users/5680/` (e.g. `services.pod.d/20-custom.conf` to republish the pod's ports). Never copy the whole shipped unit into `/etc` to edit it: the copy blocks all future updates to the service.
 
 If you would rather the customization live in the image itself, so every host is configured identically and nothing is reapplied per machine, build your own image on top of this one and bake it in; see [Customizing by extending an image](../../README.md#customizing-by-extending-an-image).
 
@@ -34,7 +34,7 @@ To change the configuration later, regenerate the bundle and run its `apply.sh` 
 
 ### After the machine is up
 
-The stack runs as the `core` user, so inspect it with the user manager:
+The stack runs as the `_spos` service account, so inspect it with the user manager:
 
 ```bash
 systemctl --user status services-pod
