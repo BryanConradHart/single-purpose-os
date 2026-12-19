@@ -51,6 +51,23 @@
       bundleName: "arcane-agent-custom.zip",
       envFile: { path: "/etc/arcane/agent.env", localName: "agent.env" },
       intro: "Build the Arcane agent configuration. The agent cannot connect without its manager URL and enrollment token, so supplying both here is what lets the service start; leave them off and the service stays stopped until you add them.",
+      // Volume= list baked into the shipped arcane-agent.container unit. A
+      // customization that replaces one of these mounts must reset and restate
+      // the list (the engine does this when a purpose/scenario sets `baked`).
+      bakedVolumes: [
+        "/run/podman/podman.sock:/var/run/docker.sock",
+        "/run/user/5680/podman/podman.sock:/var/run/podman-rootless.sock",
+        "/run/dbus/system_bus_socket:/run/dbus/system_bus_socket",
+        "/etc/containers/systemd:/etc/containers/systemd:rw",
+        "arcane-agent-data:/app/data",
+      ],
+      // Container paths the image mounts that a general mount must not reuse.
+      reservedDests: [
+        { dest: "/var/run/docker.sock", reason: "It is the host Podman socket Arcane manages through." },
+        { dest: "/var/run/podman-rootless.sock", reason: "It is the _spos account's rootless Podman socket Arcane manages rootless projects through." },
+        { dest: "/run/dbus/system_bus_socket", reason: "It is the host D-Bus socket Arcane needs." },
+        { dest: "/etc/containers/systemd", reason: "Arcane manages Quadlet units through it." },
+      ],
       scenarios: [
         {
           id: "manager-url",
